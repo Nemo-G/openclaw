@@ -170,6 +170,30 @@ describe("AcpSessionManager", () => {
     expect(resolved.error.message).toContain("ACP metadata is missing");
   });
 
+  it("returns none for non-ACP sessions when acp not enabled", () => {
+    hoisted.readAcpSessionEntryMock.mockReturnValue(null);
+    const manager = new AcpSessionManager();
+
+    const resolved = manager.resolveSession({
+      cfg: { acp: { enabled: false, backend: "codely-cli" } } as typeof baseCfg,
+      sessionKey: "agent:main:main",
+    });
+
+    expect(resolved.kind).toBe("none");
+  });
+
+  it("returns none for non-ACP sessions when no backend configured", () => {
+    hoisted.readAcpSessionEntryMock.mockReturnValue(null);
+    const manager = new AcpSessionManager();
+
+    const resolved = manager.resolveSession({
+      cfg: { acp: { enabled: true } } as typeof baseCfg,
+      sessionKey: "agent:main:main",
+    });
+
+    expect(resolved.kind).toBe("none");
+  });
+
   it("serializes concurrent turns for the same ACP session", async () => {
     const runtimeState = createRuntime();
     hoisted.requireAcpRuntimeBackendMock.mockReturnValue({

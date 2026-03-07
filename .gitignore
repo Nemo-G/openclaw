@@ -1,3 +1,6 @@
+logs/
+.codely-cli/
+.specstory/
 node_modules
 **/node_modules/
 .env
@@ -99,6 +102,9 @@ package-lock.json
 .agents
 .agent/
 skills-lock.json
+
+# Local OpenClaw state
+.openclaw/
 
 # Local iOS signing overrides
 apps/ios/LocalSigning.xcconfig

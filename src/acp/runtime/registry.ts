@@ -7,29 +7,18 @@ export type AcpRuntimeBackend = {
   healthy?: () => boolean;
 };
 
-type AcpRuntimeRegistryGlobalState = {
-  backendsById: Map<string, AcpRuntimeBackend>;
-};
+// Use process-level storage to guarantee a true singleton across bundler
+// code-split chunks. Symbol.for + globalThis breaks when tsdown duplicates
+// this module into multiple output chunks.
+const PROCESS_BACKENDS_KEY = "__openclaw_acp_runtime_backends__";
 
-const ACP_RUNTIME_REGISTRY_STATE_KEY = Symbol.for("openclaw.acpRuntimeRegistryState");
-
-function createAcpRuntimeRegistryGlobalState(): AcpRuntimeRegistryGlobalState {
-  return {
-    backendsById: new Map<string, AcpRuntimeBackend>(),
-  };
-}
-
-function resolveAcpRuntimeRegistryGlobalState(): AcpRuntimeRegistryGlobalState {
-  const runtimeGlobal = globalThis as typeof globalThis & {
-    [ACP_RUNTIME_REGISTRY_STATE_KEY]?: AcpRuntimeRegistryGlobalState;
-  };
-  if (!runtimeGlobal[ACP_RUNTIME_REGISTRY_STATE_KEY]) {
-    runtimeGlobal[ACP_RUNTIME_REGISTRY_STATE_KEY] = createAcpRuntimeRegistryGlobalState();
+function getBackendsMap(): Map<string, AcpRuntimeBackend> {
+  const p = process as unknown as Record<string, unknown>;
+  if (!p[PROCESS_BACKENDS_KEY]) {
+    p[PROCESS_BACKENDS_KEY] = new Map<string, AcpRuntimeBackend>();
   }
-  return runtimeGlobal[ACP_RUNTIME_REGISTRY_STATE_KEY];
+  return p[PROCESS_BACKENDS_KEY] as Map<string, AcpRuntimeBackend>;
 }
-
-const ACP_BACKENDS_BY_ID = resolveAcpRuntimeRegistryGlobalState().backendsById;
 
 function normalizeBackendId(id: string | undefined): string {
   return id?.trim().toLowerCase() || "";
@@ -54,7 +43,7 @@ export function registerAcpRuntimeBackend(backend: AcpRuntimeBackend): void {
   if (!backend.runtime) {
     throw new Error(`ACP runtime backend "${id}" is missing runtime implementation`);
   }
-  ACP_BACKENDS_BY_ID.set(id, {
+  getBackendsMap().set(id, {
     ...backend,
     id,
   });
@@ -65,23 +54,24 @@ export function unregisterAcpRuntimeBackend(id: string): void {
   if (!normalized) {
     return;
   }
-  ACP_BACKENDS_BY_ID.delete(normalized);
+  getBackendsMap().delete(normalized);
 }
 
 export function getAcpRuntimeBackend(id?: string): AcpRuntimeBackend | null {
+  const backends = getBackendsMap();
   const normalized = normalizeBackendId(id);
   if (normalized) {
-    return ACP_BACKENDS_BY_ID.get(normalized) ?? null;
+    return backends.get(normalized) ?? null;
   }
-  if (ACP_BACKENDS_BY_ID.size === 0) {
+  if (backends.size === 0) {
     return null;
   }
-  for (const backend of ACP_BACKENDS_BY_ID.values()) {
+  for (const backend of backends.values()) {
     if (isBackendHealthy(backend)) {
       return backend;
     }
   }
-  return ACP_BACKENDS_BY_ID.values().next().value ?? null;
+  return backends.values().next().value ?? null;
 }
 
 export function requireAcpRuntimeBackend(id?: string): AcpRuntimeBackend {
@@ -110,9 +100,9 @@ export function requireAcpRuntimeBackend(id?: string): AcpRuntimeBackend {
 
 export const __testing = {
   resetAcpRuntimeBackendsForTests() {
-    ACP_BACKENDS_BY_ID.clear();
+    getBackendsMap().clear();
   },
-  getAcpRuntimeRegistryGlobalStateForTests() {
-    return resolveAcpRuntimeRegistryGlobalState();
+  getBackendsMapForTests() {
+    return getBackendsMap();
   },
 };

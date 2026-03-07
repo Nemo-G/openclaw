@@ -1,0 +1,42 @@
+{
+  "id": "codely-acp",
+  "name": "Codely ACP Runtime",
+  "description": "ACP runtime backend powered by codely --experimental-acp for stateful multi-turn sessions.",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "command": {
+        "type": "string"
+      },
+      "cwd": {
+        "type": "string"
+      },
+      "model": {
+        "type": "string"
+      },
+      "yolo": {
+        "type": "boolean"
+      }
+    }
+  },
+  "uiHints": {
+    "command": {
+      "label": "Codely Command",
+      "help": "Path to the codely binary. Defaults to 'codely' on PATH.",
+      "advanced": true
+    },
+    "cwd": {
+      "label": "Default Working Directory",
+      "help": "Default cwd for codely ACP sessions when not set per session."
+    },
+    "model": {
+      "label": "Model",
+      "help": "Model to pass to codely via --model (e.g. glm-4.7-fp8). Leave empty to use codely's default."
+    },
+    "yolo": {
+      "label": "Auto-approve (yolo)",
+      "help": "Pass --yolo to codely to skip interactive permission prompts."
+    }
+  }
+}

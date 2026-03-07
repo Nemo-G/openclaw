@@ -846,10 +846,22 @@ export const chatHandlers: GatewayRequestHandlers = {
           context.logGateway.warn(`webchat dispatch failed: ${formatForLog(err)}`);
         },
         deliver: async (payload, info) => {
+          const text = payload.text?.trim() ?? "";
+          if (info.kind === "block" && text) {
+            const seq = nextChatSeq({ agentRunSeq: context.agentRunSeq }, clientRunId);
+            context.broadcast("chat", {
+              runId: clientRunId,
+              sessionKey: rawSessionKey,
+              seq,
+              state: "block",
+              text,
+            });
+            finalReplyParts.push(text);
+            return;
+          }
           if (info.kind !== "final") {
             return;
           }
-          const text = payload.text?.trim() ?? "";
           if (!text) {
             return;
           }

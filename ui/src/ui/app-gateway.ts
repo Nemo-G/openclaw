@@ -75,6 +75,8 @@ type GatewayHost = {
   execApprovalQueue: ExecApprovalRequest[];
   execApprovalError: string | null;
   updateAvailable: UpdateAvailable | null;
+  chatMultiView: boolean;
+  chatAgentPanels: Record<string, { messages: unknown[]; stream: string | null; loading: boolean }>;
 };
 
 type SessionDefaultsSnapshot = {
@@ -254,6 +256,64 @@ function handleChatGatewayEvent(host: GatewayHost, payload: ChatEventPayload | u
   handleTerminalChatEvent(host, payload, state);
   if (state === "final" && shouldReloadHistoryForFinalEvent(payload)) {
     void loadChatHistory(host as unknown as OpenClawApp);
+  }
+  routeChatEventToMultiPanel(host, payload);
+}
+
+function routeChatEventToMultiPanel(host: GatewayHost, payload: ChatEventPayload | undefined) {
+  if (!host.chatMultiView || !payload?.sessionKey) {
+    return;
+  }
+  const match = payload.sessionKey.match(/^agent:([^:]+):/);
+  if (!match) {
+    return;
+  }
+  const agentId = match[1];
+  const panel = host.chatAgentPanels[agentId];
+  if (!panel) {
+    return;
+  }
+
+  if (payload.state === "delta") {
+    const msg = payload.message as Record<string, unknown> | undefined;
+    let text = "";
+    if (msg) {
+      if (typeof msg.content === "string") {
+        text = msg.content;
+      } else if (Array.isArray(msg.content)) {
+        for (const block of msg.content) {
+          if (
+            block &&
+            typeof block === "object" &&
+            (block as Record<string, unknown>).type === "text"
+          ) {
+            const t = (block as Record<string, unknown>).text;
+            if (typeof t === "string") {
+              text = t;
+            }
+          }
+        }
+      }
+      if (typeof msg.text === "string") {
+        text = msg.text;
+      }
+    }
+    host.chatAgentPanels = {
+      ...host.chatAgentPanels,
+      [agentId]: { ...panel, stream: text || panel.stream },
+    };
+  } else if (payload.state === "final") {
+    const finalMsg = payload.message;
+    const messages = finalMsg ? [...panel.messages, finalMsg] : panel.messages;
+    host.chatAgentPanels = {
+      ...host.chatAgentPanels,
+      [agentId]: { messages, stream: null, loading: false },
+    };
+  } else if (payload.state === "aborted" || payload.state === "error") {
+    host.chatAgentPanels = {
+      ...host.chatAgentPanels,
+      [agentId]: { ...panel, stream: null },
+    };
   }
 }
 

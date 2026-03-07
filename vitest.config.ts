@@ -40,6 +40,10 @@ export default defineConfig({
       "ui/src/ui/views/agents-utils.test.ts",
       "ui/src/ui/views/usage-render-details.test.ts",
       "ui/src/ui/controllers/agents.test.ts",
+      "ui/src/ui/controllers/acp-endpoints.test.ts",
+      "ui/src/ui/views/chat-agent-bar.test.ts",
+      "scripts/gateway-startup-checks.test.ts",
+      "src/gateway/server-methods/acp-endpoints.test.ts",
     ],
     setupFiles: ["test/setup.ts"],
     exclude: [

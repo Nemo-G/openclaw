@@ -12,6 +12,12 @@ import { detectTextDirection } from "../text-direction.ts";
 import type { SessionsListResult } from "../types.ts";
 import type { ChatItem, MessageGroup } from "../types/chat-types.ts";
 import type { ChatAttachment, ChatQueueItem } from "../ui-types.ts";
+import {
+  renderAgentBar,
+  renderAgentMultiPanel,
+  type AgentBarAgent,
+  type AgentPanelEntry,
+} from "./chat-agent-bar.ts";
 import { renderMarkdownSidebar } from "./markdown-sidebar.ts";
 import "../components/resizable-divider.ts";
 
@@ -80,6 +86,14 @@ export type ChatProps = {
   onCloseSidebar?: () => void;
   onSplitRatioChange?: (ratio: number) => void;
   onChatScroll?: (event: Event) => void;
+  // Agent bar props
+  agents?: AgentBarAgent[];
+  currentAgentId?: string;
+  multiView?: boolean;
+  multiPanels?: AgentPanelEntry[];
+  onAgentSelect?: (agentId: string) => void;
+  onToggleMultiView?: () => void;
+  onSendToAgent?: (agentId: string, message: string) => void;
 };
 
 const COMPACTION_TOAST_DURATION_MS = 5000;
@@ -314,6 +328,27 @@ export function renderChat(props: ChatProps) {
     </div>
   `;
 
+  const agentBar =
+    props.agents && props.agents.length > 1 && props.onAgentSelect && props.onToggleMultiView
+      ? renderAgentBar({
+          agents: props.agents,
+          currentAgentId: props.currentAgentId ?? "",
+          multiView: props.multiView ?? false,
+          onAgentSelect: props.onAgentSelect,
+          onToggleMultiView: props.onToggleMultiView,
+        })
+      : nothing;
+
+  const multiPanel =
+    props.multiView && props.multiPanels && props.onAgentSelect && props.onSendToAgent
+      ? renderAgentMultiPanel({
+          panels: props.multiPanels,
+          currentAgentId: props.currentAgentId ?? "",
+          onAgentSelect: props.onAgentSelect,
+          onSendToAgent: props.onSendToAgent,
+        })
+      : nothing;
+
   return html`
     <section class="card chat">
       ${props.disabledReason ? html`<div class="callout">${props.disabledReason}</div>` : nothing}
@@ -336,8 +371,11 @@ export function renderChat(props: ChatProps) {
           : nothing
       }
 
+      ${agentBar}
+      ${props.multiView ? multiPanel : nothing}
+
       <div
-        class="chat-split-container ${sidebarOpen ? "chat-split-container--open" : ""}"
+        class="chat-split-container ${sidebarOpen ? "chat-split-container--open" : ""} ${props.multiView ? "chat-split-container--hidden" : ""}"
       >
         <div
           class="chat-main"

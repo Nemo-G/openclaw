@@ -1,5 +1,6 @@
 import type { EventLogEntry } from "./app-events.ts";
 import type { CompactionStatus, FallbackStatus } from "./app-tool-stream.ts";
+import type { AcpEndpointEntry } from "./controllers/acp-endpoints.ts";
 import type { CronFieldErrors } from "./controllers/cron.ts";
 import type { DevicePairingList } from "./controllers/devices.ts";
 import type { ExecApprovalRequest } from "./controllers/exec-approval.ts";
@@ -198,6 +199,15 @@ export type AppViewState = {
   usageLogFilterTools: string[];
   usageLogFilterHasTools: boolean;
   usageLogFilterQuery: string;
+  chatMultiView: boolean;
+  chatAgentPanels: Record<string, { messages: unknown[]; stream: string | null; loading: boolean }>;
+  endpointsLoading: boolean;
+  endpointsError: string | null;
+  endpointsList: AcpEndpointEntry[];
+  endpointsSyncing: boolean;
+  endpointsSyncError: string | null;
+  endpointsSyncResult: { added: number; updated: number; removed: number; total: number } | null;
+  endpointsControlPlaneUrl: string;
   cronLoading: boolean;
   cronJobsLoadingMore: boolean;
   cronJobs: CronJob[];

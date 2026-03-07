@@ -22,11 +22,15 @@ import { loadInternalHooks } from "../hooks/loader.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import type { loadOpenClawPlugins } from "../plugins/loader.js";
 import { type PluginServicesHandle, startPluginServices } from "../plugins/services.js";
+import type { AcpEndpointStore } from "./acp-endpoints/store.js";
 import { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import {
   scheduleRestartSentinelWake,
   shouldWakeFromRestartSentinel,
 } from "./server-restart-sentinel.js";
+import { startBuiltinCodelyAcpWsBackend } from "./server-startup-codely-acp-ws.js";
+import { startBuiltinCodelyAcpBackend } from "./server-startup-codely-acp.js";
+import { startBuiltinCodelyCliBackend } from "./server-startup-codely-cli.js";
 import { startGatewayMemoryBackend } from "./server-startup-memory.js";
 
 const SESSION_LOCK_STALE_MS = 30 * 60 * 1000;
@@ -37,7 +41,7 @@ export async function startGatewaySidecars(params: {
   defaultWorkspaceDir: string;
   deps: CliDeps;
   startChannels: () => Promise<void>;
-  log: { warn: (msg: string) => void };
+  log: { warn: (msg: string) => void; info?: (msg: string) => void };
   logHooks: {
     info: (msg: string) => void;
     warn: (msg: string) => void;
@@ -45,6 +49,7 @@ export async function startGatewaySidecars(params: {
   };
   logChannels: { info: (msg: string) => void; error: (msg: string) => void };
   logBrowser: { error: (msg: string) => void };
+  endpointStore?: AcpEndpointStore;
 }) {
   try {
     const stateDir = resolveStateDir(process.env);
@@ -180,6 +185,32 @@ export async function startGatewaySidecars(params: {
   void startGatewayMemoryBackend({ cfg: params.cfg, log: params.log }).catch((err) => {
     params.log.warn(`qmd memory startup initialization failed: ${String(err)}`);
   });
+
+  const acpLog = {
+    info: (msg: string) => params.log.info?.(msg) ?? params.log.warn(msg),
+    warn: (msg: string) => params.log.warn(msg),
+  };
+  try {
+    startBuiltinCodelyAcpBackend({ cfg: params.cfg, log: acpLog });
+  } catch (err) {
+    params.log.warn(`codely-acp backend startup failed: ${String(err)}`);
+  }
+  try {
+    startBuiltinCodelyCliBackend({ cfg: params.cfg, log: acpLog });
+  } catch (err) {
+    params.log.warn(`codely-cli backend startup failed: ${String(err)}`);
+  }
+  if (params.endpointStore) {
+    try {
+      startBuiltinCodelyAcpWsBackend({
+        cfg: params.cfg,
+        log: acpLog,
+        endpointStore: params.endpointStore,
+      });
+    } catch (err) {
+      params.log.warn(`codely-acp-ws backend startup failed: ${String(err)}`);
+    }
+  }
 
   if (shouldWakeFromRestartSentinel()) {
     setTimeout(() => {

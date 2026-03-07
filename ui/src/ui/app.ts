@@ -52,6 +52,7 @@ import {
 } from "./app-tool-stream.ts";
 import type { AppViewState } from "./app-view-state.ts";
 import { normalizeAssistantIdentity } from "./assistant-identity.ts";
+import type { AcpEndpointEntry } from "./controllers/acp-endpoints.ts";
 import { loadAssistantIdentity as loadAssistantIdentityInternal } from "./controllers/assistant-identity.ts";
 import type { CronFieldErrors } from "./controllers/cron.ts";
 import type { DevicePairingList } from "./controllers/devices.ts";
@@ -157,6 +158,25 @@ export class OpenClawApp extends LitElement {
   @state() sidebarContent: string | null = null;
   @state() sidebarError: string | null = null;
   @state() splitRatio = this.settings.splitRatio;
+
+  @state() chatMultiView = false;
+  @state() chatAgentPanels: Record<
+    string,
+    { messages: unknown[]; stream: string | null; loading: boolean }
+  > = {};
+
+  @state() endpointsLoading = false;
+  @state() endpointsError: string | null = null;
+  @state() endpointsList: AcpEndpointEntry[] = [];
+  @state() endpointsSyncing = false;
+  @state() endpointsSyncError: string | null = null;
+  @state() endpointsSyncResult: {
+    added: number;
+    updated: number;
+    removed: number;
+    total: number;
+  } | null = null;
+  @state() endpointsControlPlaneUrl = "";
 
   @state() nodesLoading = false;
   @state() nodes: Array<Record<string, unknown>> = [];

@@ -55,6 +55,7 @@ import {
   prepareSecretsRuntimeSnapshot,
 } from "../secrets/runtime.js";
 import { runOnboardingWizard } from "../wizard/onboarding.js";
+import { AcpEndpointStore } from "./acp-endpoints/store.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.js";
 import { startChannelHealthMonitor } from "./channel-health-monitor.js";
 import { startGatewayConfigReloader } from "./config-reload.js";
@@ -75,6 +76,7 @@ import { applyGatewayLaneConcurrency } from "./server-lanes.js";
 import { startGatewayMaintenanceTimers } from "./server-maintenance.js";
 import { GATEWAY_EVENTS, listGatewayMethods } from "./server-methods-list.js";
 import { coreGatewayHandlers } from "./server-methods.js";
+import { createAcpEndpointHandlers } from "./server-methods/acp-endpoints.js";
 import { createExecApprovalHandlers } from "./server-methods/exec-approval.js";
 import { safeParseJson } from "./server-methods/nodes.helpers.js";
 import { createSecretsHandlers } from "./server-methods/secrets.js";
@@ -672,6 +674,14 @@ export async function startGatewayServer(
     })().catch((err) => log.error(`Delivery recovery failed: ${String(err)}`));
   }
 
+  const endpointStore = new AcpEndpointStore(
+    path.join(path.dirname(CONFIG_PATH), "gateway", "acp-endpoints.json"),
+  );
+  await endpointStore.init();
+  const acpEndpointHandlers = createAcpEndpointHandlers({
+    getEndpointStore: () => endpointStore,
+  });
+
   const execApprovalManager = new ExecApprovalManager();
   const execApprovalForwarder = createExecApprovalForwarder();
   const execApprovalHandlers = createExecApprovalHandlers(execApprovalManager, {
@@ -712,6 +722,7 @@ export async function startGatewayServer(
       ...pluginRegistry.gatewayHandlers,
       ...execApprovalHandlers,
       ...secretsHandlers,
+      ...acpEndpointHandlers,
     },
     broadcast,
     context: {
@@ -808,6 +819,7 @@ export async function startGatewayServer(
       logHooks,
       logChannels,
       logBrowser,
+      endpointStore,
     }));
   }
 

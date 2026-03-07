@@ -5,6 +5,7 @@ import { refreshChatAvatar } from "./app-chat.ts";
 import { renderUsageTab } from "./app-render-usage-tab.ts";
 import { renderChatControls, renderTab, renderThemeToggle } from "./app-render.helpers.ts";
 import type { AppViewState } from "./app-view-state.ts";
+import { loadEndpoints, syncEndpoints, deleteEndpoint } from "./controllers/acp-endpoints.ts";
 import { loadAgentFileContent, loadAgentFiles, saveAgentFile } from "./controllers/agent-files.ts";
 import { loadAgentIdentities, loadAgentIdentity } from "./controllers/agent-identity.ts";
 import { loadAgentSkills } from "./controllers/agent-skills.ts";
@@ -67,10 +68,16 @@ import { icons } from "./icons.ts";
 import { normalizeBasePath, TAB_GROUPS, subtitleForTab, titleForTab } from "./navigation.ts";
 import { renderAgents } from "./views/agents.ts";
 import { renderChannels } from "./views/channels.ts";
+import {
+  resolveAgentBarData,
+  resolveCurrentAgentId,
+  type AgentPanelEntry,
+} from "./views/chat-agent-bar.ts";
 import { renderChat } from "./views/chat.ts";
 import { renderConfig } from "./views/config.ts";
 import { renderCron } from "./views/cron.ts";
 import { renderDebug } from "./views/debug.ts";
+import { renderEndpoints } from "./views/endpoints.ts";
 import { renderExecApprovalPrompt } from "./views/exec-approval.ts";
 import { renderGatewayUrlConfirmation } from "./views/gateway-url-confirmation.ts";
 import { renderInstances } from "./views/instances.ts";
@@ -96,6 +103,40 @@ const CRON_TIMEZONE_SUGGESTIONS = [
 
 function isHttpUrl(value: string): boolean {
   return /^https?:\/\//i.test(value.trim());
+}
+
+async function loadAgentPanelHistories(state: AppViewState) {
+  const agents = state.agentsList?.agents;
+  if (!agents || !state.client || !state.connected) {
+    return;
+  }
+  const panels = { ...state.chatAgentPanels };
+  for (const agent of agents) {
+    panels[agent.id] = { messages: panels[agent.id]?.messages ?? [], stream: null, loading: true };
+  }
+  state.chatAgentPanels = panels;
+  await Promise.all(
+    agents.map(async (agent) => {
+      const sessionKey = `agent:${agent.id}:main`;
+      try {
+        const res = await state.client!.request<{ messages?: unknown[] }>("chat.history", {
+          sessionKey,
+          limit: 10,
+        });
+        const updated = { ...state.chatAgentPanels };
+        updated[agent.id] = {
+          messages: Array.isArray(res.messages) ? res.messages : [],
+          stream: null,
+          loading: false,
+        };
+        state.chatAgentPanels = updated;
+      } catch {
+        const updated = { ...state.chatAgentPanels };
+        updated[agent.id] = { messages: [], stream: null, loading: false };
+        state.chatAgentPanels = updated;
+      }
+    }),
+  );
 }
 
 function normalizeSuggestionValue(value: unknown): string {
@@ -164,6 +205,33 @@ export function renderApp(state: AppViewState) {
     state.agentsList?.defaultId ??
     state.agentsList?.agents?.[0]?.id ??
     null;
+  const chatAgentDefaultId = state.agentsList?.defaultId ?? "main";
+  const chatCurrentAgentId = resolveCurrentAgentId(state.sessionKey, chatAgentDefaultId);
+  const chatAgentBarData =
+    state.agentsList?.agents && state.agentsList.agents.length > 1
+      ? resolveAgentBarData(
+          state.agentsList.agents,
+          chatAgentDefaultId,
+          state.sessionKey,
+          state.sessionsResult?.sessions ?? null,
+          state.chatStream != null ? state.sessionKey : null,
+        )
+      : [];
+  const chatMultiPanels: AgentPanelEntry[] =
+    state.chatMultiView && state.agentsList?.agents
+      ? state.agentsList.agents.map((agent) => {
+          const sessionKey = `agent:${agent.id}:main`;
+          const panel = state.chatAgentPanels[agent.id];
+          return {
+            agentId: agent.id,
+            sessionKey,
+            name: agent.identity?.name ?? agent.name ?? agent.id,
+            messages: panel?.messages ?? [],
+            stream: panel?.stream ?? null,
+            loading: panel?.loading ?? false,
+          };
+        })
+      : [];
   const cronAgentSuggestions = Array.from(
     new Set(
       [
@@ -972,6 +1040,24 @@ export function renderApp(state: AppViewState) {
         }
 
         ${
+          state.tab === "endpoints"
+            ? renderEndpoints({
+                loading: state.endpointsLoading,
+                endpoints: state.endpointsList,
+                error: state.endpointsError,
+                syncing: state.endpointsSyncing,
+                syncError: state.endpointsSyncError,
+                syncResult: state.endpointsSyncResult,
+                controlPlaneUrl: state.endpointsControlPlaneUrl,
+                onControlPlaneUrlChange: (url) => (state.endpointsControlPlaneUrl = url),
+                onSync: () => syncEndpoints(state, state.endpointsControlPlaneUrl),
+                onRefresh: () => loadEndpoints(state),
+                onDelete: (id) => deleteEndpoint(state, id),
+              })
+            : nothing
+        }
+
+        ${
           state.tab === "chat"
             ? renderChat({
                 sessionKey: state.sessionKey,
@@ -1047,6 +1133,64 @@ export function renderApp(state: AppViewState) {
                 onSplitRatioChange: (ratio: number) => state.handleSplitRatioChange(ratio),
                 assistantName: state.assistantName,
                 assistantAvatar: state.assistantAvatar,
+                // Agent bar props
+                agents: chatAgentBarData,
+                currentAgentId: chatCurrentAgentId,
+                multiView: state.chatMultiView,
+                multiPanels: chatMultiPanels,
+                onAgentSelect: (agentId: string) => {
+                  const nextSessionKey = `agent:${agentId}:main`;
+                  if (nextSessionKey === state.sessionKey) {
+                    return;
+                  }
+                  state.sessionKey = nextSessionKey;
+                  state.chatMessage = "";
+                  state.chatAttachments = [];
+                  state.chatStream = null;
+                  state.chatStreamStartedAt = null;
+                  state.chatRunId = null;
+                  state.chatQueue = [];
+                  state.resetToolStream();
+                  state.resetChatScroll();
+                  state.applySettings({
+                    ...state.settings,
+                    sessionKey: nextSessionKey,
+                    lastActiveSessionKey: nextSessionKey,
+                  });
+                  void state.loadAssistantIdentity();
+                  void loadChatHistory(state);
+                  void refreshChatAvatar(state);
+                },
+                onToggleMultiView: () => {
+                  const next = !state.chatMultiView;
+                  state.chatMultiView = next;
+                  if (next && state.agentsList?.agents) {
+                    void loadAgentPanelHistories(state);
+                  }
+                },
+                onSendToAgent: (agentId: string, message: string) => {
+                  const nextSessionKey = `agent:${agentId}:main`;
+                  if (nextSessionKey !== state.sessionKey) {
+                    state.sessionKey = nextSessionKey;
+                    state.chatMessage = "";
+                    state.chatAttachments = [];
+                    state.chatStream = null;
+                    state.chatStreamStartedAt = null;
+                    state.chatRunId = null;
+                    state.chatQueue = [];
+                    state.resetToolStream();
+                    state.resetChatScroll();
+                    state.applySettings({
+                      ...state.settings,
+                      sessionKey: nextSessionKey,
+                      lastActiveSessionKey: nextSessionKey,
+                    });
+                    void state.loadAssistantIdentity();
+                    void refreshChatAvatar(state);
+                  }
+                  state.chatMessage = message;
+                  void state.handleSendChat();
+                },
               })
             : nothing
         }
