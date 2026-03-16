@@ -181,6 +181,64 @@ describe("gateway sessions patch", () => {
     expect(res.error.message).toContain("invalid elevatedLevel");
   });
 
+  test("persists orchestration binding patches", async () => {
+    const store: Record<string, SessionEntry> = {};
+    const res = await applySessionsPatchToStore({
+      cfg: {} as OpenClawConfig,
+      store,
+      storeKey: "agent:main:main",
+      patch: {
+        key: "agent:main:main",
+        orchestration: {
+          roleId: "planner",
+          plannerTargetId: "target-a",
+          plannerMode: "plan-only",
+        },
+      },
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) {
+      return;
+    }
+    expect(res.entry.orchestration).toEqual({
+      roleId: "planner",
+      plannerTargetId: "target-a",
+      plannerMode: "plan-only",
+    });
+  });
+
+  test("clears orchestration binding when patch is empty", async () => {
+    const store: Record<string, SessionEntry> = {
+      "agent:main:main": {
+        sessionId: "sess-main",
+        updatedAt: Date.now(),
+        orchestration: {
+          roleId: "planner",
+          plannerTargetId: "target-a",
+          plannerMode: "plan-only",
+        },
+      } as SessionEntry,
+    };
+    const res = await applySessionsPatchToStore({
+      cfg: {} as OpenClawConfig,
+      store,
+      storeKey: "agent:main:main",
+      patch: {
+        key: "agent:main:main",
+        orchestration: {
+          roleId: null,
+          plannerTargetId: null,
+          plannerMode: null,
+        },
+      },
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) {
+      return;
+    }
+    expect(res.entry.orchestration).toBeUndefined();
+  });
+
   test("clears auth overrides when model patch changes", async () => {
     const store: Record<string, SessionEntry> = {
       "agent:main:main": {

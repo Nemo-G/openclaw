@@ -19,6 +19,17 @@ afterEach(() => {
 });
 
 describe("CodelyCliRuntime", () => {
+  it("registers the codely-cli backend even when another default ACP backend is selected", async () => {
+    startBuiltinCodelyCliBackend({
+      cfg: { acp: { enabled: true, backend: "codely-acp" } } as never,
+      log: { info: () => {}, warn: () => {} },
+    });
+
+    const backend = getAcpRuntimeBackend("codely-cli");
+    expect(backend).toBeTruthy();
+    expect(backend?.id).toBe("codely-cli");
+  });
+
   it("ensureSession creates a session handle", async () => {
     const runtime = new CodelyCliRuntime({ command: "echo" });
     const handle = await runtime.ensureSession({
@@ -145,6 +156,54 @@ describe("CodelyCliRuntime", () => {
     }
   });
 
+  it("passes target env through to the spawned codely process", async () => {
+    const scriptPath = join(tmpdir(), `codely-test-env-${Date.now()}.sh`);
+    writeFileSync(
+      scriptPath,
+      [
+        "#!/bin/sh",
+        'printf \'%s\\n\' "{\\"type\\":\\"message\\",\\"role\\":\\"assistant\\",\\"content\\":\\"$OPENCLAW_TARGET_ENV\\",\\"delta\\":true}"',
+        'printf \'%s\\n\' "{\\"type\\":\\"result\\",\\"session_id\\":\\"env-session\\"}"',
+      ].join("\n"),
+    );
+    chmodSync(scriptPath, 0o755);
+
+    try {
+      const runtime = new CodelyCliRuntime({ command: scriptPath });
+      const handle = await runtime.ensureSession({
+        sessionKey: "env-test",
+        agent: "main",
+        mode: "persistent",
+        env: { OPENCLAW_TARGET_ENV: "from-target" },
+      });
+
+      const events: Array<{ type: string; text?: string; stream?: string }> = [];
+      for await (const event of runtime.runTurn({
+        handle,
+        text: "env",
+        mode: "prompt",
+        requestId: "env-run",
+      })) {
+        events.push(event);
+      }
+
+      expect(
+        events.some(
+          (event) =>
+            event.type === "text_delta" &&
+            event.stream === "output" &&
+            event.text === "from-target",
+        ),
+      ).toBe(true);
+    } finally {
+      try {
+        unlinkSync(scriptPath);
+      } catch {
+        /* ignore */
+      }
+    }
+  });
+
   it("runTurn yields error for unknown command", async () => {
     const runtime = new CodelyCliRuntime({ command: "__nonexistent_command_12345__" });
     const handle = await runtime.ensureSession({
@@ -250,7 +309,7 @@ describe("startBuiltinCodelyCliBackend", () => {
     expect(logs.some((l) => l.includes("codely-cli builtin backend registered"))).toBe(true);
   });
 
-  it("does not register when config has a different backend", () => {
+  it("registers when ACP is enabled even if another backend is the default", () => {
     const cfg = { acp: { enabled: true, backend: "acpx" } } as ReturnType<
       typeof import("../config/config.js").loadConfig
     >;
@@ -262,6 +321,7 @@ describe("startBuiltinCodelyCliBackend", () => {
 
     startBuiltinCodelyCliBackend({ cfg, log });
     const backend = getAcpRuntimeBackend("codely-cli");
-    expect(backend).toBeNull();
+    expect(backend).not.toBeNull();
+    expect(backend?.id).toBe("codely-cli");
   });
 });

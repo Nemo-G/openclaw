@@ -2,7 +2,7 @@
  * Built-in codely-cli ACP runtime: drives `codely -p "<prompt>" --continue -y`
  * as a subprocess per turn instead of the ACP protocol.
  *
- * Activated when cfg.acp.backend === "codely-cli".
+ * Registered whenever ACP is configured. Selected via backendId or cfg.acp.backend.
  */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { AcpRuntimeError } from "../acp/runtime/errors.js";
@@ -43,6 +43,7 @@ function resolveCodelyCommand(): string {
 type SessionState = {
   sessionKey: string;
   cwd: string;
+  env?: Record<string, string>;
   activeChild: ChildProcess | null;
 };
 
@@ -52,10 +53,12 @@ export class CodelyCliRuntime implements AcpRuntime {
   private readonly logger?: PluginLogger;
   private readonly command: string;
   private readonly defaultCwd: string;
+  private readonly defaultModel?: string;
 
-  constructor(opts: { command?: string; cwd?: string; logger?: PluginLogger }) {
+  constructor(opts: { command?: string; cwd?: string; model?: string; logger?: PluginLogger }) {
     this.command = opts.command?.trim() || resolveCodelyCommand();
     this.defaultCwd = opts.cwd?.trim() || process.cwd();
+    this.defaultModel = opts.model?.trim() || undefined;
     this.logger = opts.logger;
   }
 
@@ -83,7 +86,8 @@ export class CodelyCliRuntime implements AcpRuntime {
     }
 
     const cwd = input.cwd?.trim() || this.defaultCwd;
-    const entry: SessionState = { sessionKey, cwd, activeChild: null };
+    const env = input.env && Object.keys(input.env).length > 0 ? { ...input.env } : undefined;
+    const entry: SessionState = { sessionKey, cwd, env, activeChild: null };
     this.sessions.set(sessionKey, entry);
 
     this.logger?.info?.(`codely-cli: session created (key=${sessionKey}, cwd=${cwd})`);
@@ -104,6 +108,9 @@ export class CodelyCliRuntime implements AcpRuntime {
     }
 
     const args = ["-p", input.text, "--continue", "-y", "--output-format", "stream-json"];
+    if (this.defaultModel) {
+      args.push("--model", this.defaultModel);
+    }
     this.logger?.info?.(
       `codely-cli: spawning ${this.command} ${args.join(" ")} (cwd=${entry.cwd})`,
     );
@@ -111,7 +118,7 @@ export class CodelyCliRuntime implements AcpRuntime {
     const child = spawn(this.command, args, {
       cwd: entry.cwd,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env },
+      env: entry.env ? { ...process.env, ...entry.env } : { ...process.env },
     });
     entry.activeChild = child;
 
@@ -299,8 +306,10 @@ export function startBuiltinCodelyCliBackend(params: {
   cfg: ReturnType<typeof loadConfig>;
   log: { info: (msg: string) => void; warn: (msg: string) => void };
 }): void {
-  const backend = params.cfg.acp?.backend?.trim().toLowerCase();
-  if (backend !== "codely-cli") {
+  const acpConfigured =
+    params.cfg.acp?.enabled === true ||
+    (typeof params.cfg.acp?.backend === "string" && params.cfg.acp.backend.trim().length > 0);
+  if (!acpConfigured) {
     return;
   }
 
@@ -319,8 +328,9 @@ export function startBuiltinCodelyCliBackend(params: {
 
   const command = typeof pluginConfig?.command === "string" ? pluginConfig.command : undefined;
   const cwd = typeof pluginConfig?.cwd === "string" ? pluginConfig.cwd : undefined;
+  const model = typeof pluginConfig?.model === "string" ? pluginConfig.model : undefined;
 
-  const runtime = new CodelyCliRuntime({ command, cwd });
+  const runtime = new CodelyCliRuntime({ command, cwd, model });
   activeRuntime = runtime;
 
   registerAcpRuntimeBackend({
@@ -329,7 +339,9 @@ export function startBuiltinCodelyCliBackend(params: {
     healthy: () => runtime.isHealthy(),
   });
 
-  params.log.info(`codely-cli builtin backend registered (command=${command ?? "codely"})`);
+  params.log.info(
+    `codely-cli builtin backend registered (command=${command ?? "codely"}, model=${model ?? "default"})`,
+  );
 
   void runtime.probeAvailability().then(() => {
     if (runtime.isHealthy()) {

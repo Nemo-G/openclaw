@@ -115,6 +115,17 @@ export type CliBackendConfig = {
       };
     };
   };
+  // Codely-specific fields
+  /** Codely mode: "cli" (spawn per turn), "acp" (long-running ACP), "acp-ws" (WebSocket). */
+  mode?: "cli" | "acp" | "acp-ws";
+  /** Model to use (optional, let codely decide if not set). */
+  model?: string;
+  /** Working directory (default: process.cwd()). */
+  cwd?: string;
+  /** WebSocket URL for acp-ws mode (default: ws://127.0.0.1:4040). */
+  wsUrl?: string;
+  /** Enable yolo mode (auto-approve). */
+  yolo?: boolean;
 };
 
 export type AgentDefaultsConfig = {

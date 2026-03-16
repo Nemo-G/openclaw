@@ -19,6 +19,10 @@ import {
 import type { OpenClawConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import {
+  hasSessionOrchestrationBinding,
+  normalizeSessionOrchestrationBinding,
+} from "../infra/orchestration-catalog-service.js";
+import {
   isSubagentSessionKey,
   normalizeAgentId,
   parseAgentSessionKey,
@@ -147,6 +151,24 @@ export async function applySessionsPatchToStore(params: {
         }
       }
       next.label = parsed.label;
+    }
+  }
+
+  if ("orchestration" in patch) {
+    const rawOrchestration = patch.orchestration;
+    const normalized = normalizeSessionOrchestrationBinding(
+      rawOrchestration
+        ? {
+            roleId: rawOrchestration.roleId ?? undefined,
+            plannerTargetId: rawOrchestration.plannerTargetId ?? undefined,
+            plannerMode: rawOrchestration.plannerMode ?? undefined,
+          }
+        : undefined,
+    );
+    if (hasSessionOrchestrationBinding(normalized)) {
+      next.orchestration = normalized;
+    } else {
+      delete next.orchestration;
     }
   }
 

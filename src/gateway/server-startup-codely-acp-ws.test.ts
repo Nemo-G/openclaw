@@ -200,6 +200,22 @@ describe("CodelyAcpWsRuntime", () => {
     ]);
   });
 
+  it("registers the ws backend even when another default ACP backend is selected", async () => {
+    store.patch({ endpointId: "test-ep", baseUrl: `http://127.0.0.1:${port}` });
+
+    startBuiltinCodelyAcpWsBackend({
+      cfg: { acp: { enabled: true, backend: "codely-cli" } } as ReturnType<
+        typeof import("../config/config.js").loadConfig
+      >,
+      log: { info: () => {}, warn: () => {} },
+      endpointStore: store,
+    });
+
+    const backend = getAcpRuntimeBackend("codely-acp-ws");
+    expect(backend).toBeTruthy();
+    expect(backend?.id).toBe("codely-acp-ws");
+  });
+
   it("rejects ensureSession when remoteEndpointId is missing", async () => {
     store.patch({ endpointId: "test-ep", baseUrl: `http://127.0.0.1:${port}` });
 

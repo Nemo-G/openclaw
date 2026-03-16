@@ -1026,6 +1026,61 @@ describe("initSessionState preserves behavior overrides across /new and /reset",
     }
   });
 
+  it("preserves orchestration binding across /new and /reset", async () => {
+    const storePath = await createStorePath("openclaw-reset-orchestration-");
+    const sessionKey = "agent:main:webchat:dm:user-orch";
+    const existingSessionId = "existing-session-orch";
+    const orchestration = {
+      roleId: "planner",
+      plannerTargetId: "codely-local",
+      plannerMode: "plan-only",
+    } as const;
+    const cases = [
+      {
+        name: "new preserves orchestration binding",
+        body: "/new",
+      },
+      {
+        name: "reset preserves orchestration binding",
+        body: "/reset",
+      },
+    ] as const;
+
+    for (const testCase of cases) {
+      await seedSessionStoreWithOverrides({
+        storePath,
+        sessionKey,
+        sessionId: existingSessionId,
+        overrides: { orchestration: { ...orchestration } },
+      });
+
+      const cfg = {
+        session: { store: storePath, idleMinutes: 999 },
+      } as OpenClawConfig;
+
+      const result = await initSessionState({
+        ctx: {
+          Body: testCase.body,
+          RawBody: testCase.body,
+          CommandBody: testCase.body,
+          From: "user-orch",
+          To: "bot",
+          ChatType: "direct",
+          SessionKey: sessionKey,
+          Provider: "webchat",
+          Surface: "webchat",
+        },
+        cfg,
+        commandAuthorized: true,
+      });
+
+      expect(result.isNewSession, testCase.name).toBe(true);
+      expect(result.resetTriggered, testCase.name).toBe(true);
+      expect(result.sessionId, testCase.name).not.toBe(existingSessionId);
+      expect(result.sessionEntry.orchestration, testCase.name).toEqual(orchestration);
+    }
+  });
+
   it("archives the old session store entry on /new", async () => {
     const storePath = await createStorePath("openclaw-archive-old-");
     const sessionKey = "agent:main:telegram:dm:user-archive";

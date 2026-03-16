@@ -54,6 +54,10 @@ import {
 } from "./controllers/exec-approvals.ts";
 import { loadLogs } from "./controllers/logs.ts";
 import { loadNodes } from "./controllers/nodes.ts";
+import {
+  loadOrchestrationCatalog,
+  setChatOrchestrationBinding,
+} from "./controllers/orchestration.ts";
 import { loadPresence } from "./controllers/presence.ts";
 import { deleteSessionAndRefresh, loadSessions, patchSession } from "./controllers/sessions.ts";
 import {
@@ -63,6 +67,14 @@ import {
   updateSkillEdit,
   updateSkillEnabled,
 } from "./controllers/skills.ts";
+import {
+  loadTasks,
+  loadTaskDetail,
+  runTask,
+  cancelTask,
+  deleteTask,
+  createTask,
+} from "./controllers/tasks.ts";
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "./external-link.ts";
 import { icons } from "./icons.ts";
 import { normalizeBasePath, TAB_GROUPS, subtitleForTab, titleForTab } from "./navigation.ts";
@@ -86,6 +98,7 @@ import { renderNodes } from "./views/nodes.ts";
 import { renderOverview } from "./views/overview.ts";
 import { renderSessions } from "./views/sessions.ts";
 import { renderSkills } from "./views/skills.ts";
+import { renderTasks } from "./views/tasks.ts";
 
 const AVATAR_DATA_RE = /^data:/i;
 const AVATAR_HTTP_RE = /^https?:\/\//i;
@@ -573,6 +586,61 @@ export function renderApp(state: AppViewState) {
                     return;
                   }
                   await loadCronRuns(state, state.cronRunsJobId);
+                },
+              })
+            : nothing
+        }
+
+        ${
+          state.tab === "tasks"
+            ? renderTasks({
+                loading: state.tasksLoading,
+                error: state.tasksError,
+                tasks: state.tasksList,
+                selectedTaskId: state.tasksSelectedId,
+                detail: state.tasksDetail,
+                detailLoading: state.tasksDetailLoading,
+                selectedNodeId: state.tasksSelectedNodeId,
+                onNodeSelect: (nodeId: string | null) => {
+                  state.tasksSelectedNodeId = nodeId;
+                },
+                onRefresh: () => {
+                  if (state.tasksSelectedId && state.tasksDetail) {
+                    void loadTaskDetail(state, state.tasksSelectedId);
+                  } else {
+                    void loadTasks(state);
+                  }
+                },
+                onSelect: (taskId) => {
+                  state.tasksSelectedId = taskId;
+                  void loadTaskDetail(state, taskId);
+                },
+                onBack: () => {
+                  state.tasksSelectedId = null;
+                  state.tasksDetail = null;
+                  state.tasksSelectedNodeId = null;
+                  void loadTasks(state);
+                },
+                onRun: (taskId) => void runTask(state, taskId),
+                onCancel: (taskId) => void cancelTask(state, taskId),
+                onDelete: (taskId) => void deleteTask(state, taskId),
+                createDraft: state.tasksCreateDraft,
+                createError: state.tasksCreateError,
+                creating: state.tasksCreating,
+                showCreateForm: state.tasksShowCreateForm,
+                onToggleCreateForm: () => {
+                  state.tasksShowCreateForm = !state.tasksShowCreateForm;
+                  state.tasksCreateError = null;
+                },
+                onCreateDraftChange: (json: string) => {
+                  state.tasksCreateDraft = json;
+                },
+                onCreate: () => {
+                  void createTask(state, state.tasksCreateDraft).then((id) => {
+                    if (id) {
+                      state.tasksShowCreateForm = false;
+                    }
+                  });
                 },
               })
             : nothing
@@ -1081,6 +1149,10 @@ export function renderApp(state: AppViewState) {
                   void refreshChatAvatar(state);
                 },
                 thinkingLevel: state.chatThinkingLevel,
+                orchestration: state.chatOrchestration,
+                orchestrationCatalog: state.orchestrationCatalog,
+                orchestrationCatalogLoading: state.orchestrationCatalogLoading,
+                orchestrationCatalogError: state.orchestrationCatalogError,
                 showThinking,
                 loading: state.chatLoading,
                 sending: state.chatSending,
@@ -1101,8 +1173,45 @@ export function renderApp(state: AppViewState) {
                 focusMode: chatFocus,
                 onRefresh: () => {
                   state.resetToolStream();
-                  return Promise.all([loadChatHistory(state), refreshChatAvatar(state)]);
+                  return Promise.all([
+                    loadChatHistory(state),
+                    loadOrchestrationCatalog(state),
+                    refreshChatAvatar(state),
+                  ]);
                 },
+                onOrchestrationRoleChange: (roleId) =>
+                  void setChatOrchestrationBinding(
+                    state,
+                    roleId || state.chatOrchestration?.plannerTargetId
+                      ? {
+                          roleId: roleId ?? undefined,
+                          plannerTargetId: state.chatOrchestration?.plannerTargetId,
+                          plannerMode: state.chatOrchestration?.plannerMode ?? "plan-only",
+                        }
+                      : null,
+                  ),
+                onOrchestrationTargetChange: (plannerTargetId) =>
+                  void setChatOrchestrationBinding(
+                    state,
+                    state.chatOrchestration?.roleId || plannerTargetId
+                      ? {
+                          roleId: state.chatOrchestration?.roleId,
+                          plannerTargetId: plannerTargetId ?? undefined,
+                          plannerMode: state.chatOrchestration?.plannerMode ?? "plan-only",
+                        }
+                      : null,
+                  ),
+                onPlannerModeChange: (plannerMode) =>
+                  void setChatOrchestrationBinding(
+                    state,
+                    state.chatOrchestration?.roleId || state.chatOrchestration?.plannerTargetId
+                      ? {
+                          roleId: state.chatOrchestration?.roleId,
+                          plannerTargetId: state.chatOrchestration?.plannerTargetId,
+                          plannerMode,
+                        }
+                      : null,
+                  ),
                 onToggleFocusMode: () => {
                   if (state.onboarding) {
                     return;

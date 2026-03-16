@@ -27,6 +27,7 @@ import { loadNodes } from "./controllers/nodes.ts";
 import { loadPresence } from "./controllers/presence.ts";
 import { loadSessions } from "./controllers/sessions.ts";
 import { loadSkills } from "./controllers/skills.ts";
+import { loadTasks, stopPolling as stopTasksPolling } from "./controllers/tasks.ts";
 import {
   inferBasePathFromPathname,
   normalizeBasePath,
@@ -166,6 +167,9 @@ export function setTab(host: SettingsHost, next: Tab) {
   } else {
     stopDebugPolling(host as unknown as Parameters<typeof stopDebugPolling>[0]);
   }
+  if (next !== "tasks") {
+    stopTasksPolling();
+  }
   void refreshActiveTab(host);
   syncUrlWithTab(host, next, false);
 }
@@ -231,6 +235,9 @@ export async function refreshActiveTab(host: SettingsHost) {
     await loadDevices(host as unknown as OpenClawApp);
     await loadConfig(host as unknown as OpenClawApp);
     await loadExecApprovals(host as unknown as OpenClawApp);
+  }
+  if (host.tab === "tasks") {
+    await loadTasks(host as unknown as OpenClawApp);
   }
   if (host.tab === "endpoints") {
     await loadEndpoints(host as unknown as OpenClawApp);

@@ -444,6 +444,41 @@ describe("AcpSessionManager", () => {
     expect(runtimeState.ensureSession).toHaveBeenCalledTimes(1);
   });
 
+  it("passes env and runtime options through initializeSession", async () => {
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
+      id: "acpx",
+      runtime: runtimeState.runtime,
+    });
+    hoisted.upsertAcpSessionMetaMock.mockResolvedValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta(),
+    });
+
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      agent: "codex",
+      mode: "persistent",
+      cwd: "/tmp/task-workspace",
+      env: { OPENCLAW_TARGET: "codely" },
+      runtimeOptions: { remoteEndpointId: "endpoint-1" },
+    });
+
+    expect(runtimeState.ensureSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cwd: "/tmp/task-workspace",
+        env: { OPENCLAW_TARGET: "codely" },
+        runtimeOptions: {
+          cwd: "/tmp/task-workspace",
+          remoteEndpointId: "endpoint-1",
+        },
+      }),
+    );
+  });
+
   it("drops cached runtime handles when close tolerates backend-unavailable errors", async () => {
     const runtimeState = createRuntime();
     runtimeState.close.mockRejectedValueOnce(

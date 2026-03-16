@@ -150,6 +150,7 @@ export class OpenClawApp extends LitElement {
   @state() fallbackStatus: FallbackStatus | null = null;
   @state() chatAvatarUrl: string | null = null;
   @state() chatThinkingLevel: string | null = null;
+  @state() chatOrchestration: import("./types.ts").ChatOrchestrationBinding | null = null;
   @state() chatQueue: ChatQueueItem[] = [];
   @state() chatAttachments: ChatAttachment[] = [];
   @state() chatManualRefreshInFlight = false;
@@ -164,6 +165,21 @@ export class OpenClawApp extends LitElement {
     string,
     { messages: unknown[]; stream: string | null; loading: boolean }
   > = {};
+  @state() orchestrationCatalogLoading = false;
+  @state() orchestrationCatalogError: string | null = null;
+  @state() orchestrationCatalog: import("./types.ts").OrchestrationCatalogResult | null = null;
+
+  @state() tasksLoading = false;
+  @state() tasksError: string | null = null;
+  @state() tasksList: import("./types.ts").TaskOrchSummary[] = [];
+  @state() tasksSelectedId: string | null = null;
+  @state() tasksDetail: import("./types.ts").TaskOrchSnapshot | null = null;
+  @state() tasksDetailLoading = false;
+  @state() tasksSelectedNodeId: string | null = null;
+  @state() tasksCreateDraft = "";
+  @state() tasksCreateError: string | null = null;
+  @state() tasksCreating = false;
+  @state() tasksShowCreateForm = false;
 
   @state() endpointsLoading = false;
   @state() endpointsError: string | null = null;

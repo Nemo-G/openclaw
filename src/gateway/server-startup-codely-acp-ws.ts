@@ -4,7 +4,8 @@ import { registerAcpRuntimeBackend, unregisterAcpRuntimeBackend } from "../acp/r
  * Built-in codely-acp-ws ACP runtime: drives remote `codely serve web-ui`
  * endpoints over WebSocket + ACP JSON-RPC, without spawning local processes.
  *
- * Activated when cfg.acp.backend === "codely-acp-ws".
+ * Registered whenever ACP is configured and an endpoint store is available.
+ * Selected via backendId or cfg.acp.backend.
  */
 import type {
   AcpRuntime,
@@ -357,8 +358,10 @@ export function startBuiltinCodelyAcpWsBackend(params: {
   log: { info: (msg: string) => void; warn: (msg: string) => void };
   endpointStore: AcpEndpointStore;
 }): void {
-  const backend = params.cfg.acp?.backend?.trim().toLowerCase();
-  if (backend !== "codely-acp-ws") {
+  const acpConfigured =
+    params.cfg.acp?.enabled === true ||
+    (typeof params.cfg.acp?.backend === "string" && params.cfg.acp.backend.trim().length > 0);
+  if (!acpConfigured) {
     return;
   }
 

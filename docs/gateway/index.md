@@ -13,6 +13,9 @@ Use this page for day-1 startup and day-2 operations of the Gateway service.
   <Card title="Deep troubleshooting" icon="siren" href="/gateway/troubleshooting">
     Symptom-first diagnostics with exact command ladders and log signatures.
   </Card>
+  <Card title="Chat orchestration" icon="workflow" href="/gateway/chat-orchestration">
+    Use `/orch` to register roles and targets, inspect executors, and run DAG tasks from chat.
+  </Card>
   <Card title="Configuration" icon="sliders" href="/gateway/configuration">
     Task-oriented setup guide + full configuration reference.
   </Card>

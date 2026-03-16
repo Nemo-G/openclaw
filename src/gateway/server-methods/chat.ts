@@ -8,7 +8,16 @@ import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
 import { createReplyDispatcher } from "../../auto-reply/reply/reply-dispatcher.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import { createReplyPrefixOptions } from "../../channels/reply-prefix.js";
-import { resolveSessionFilePath } from "../../config/sessions.js";
+import {
+  mergeSessionEntry,
+  resolveSessionFilePath,
+  updateSessionStore,
+} from "../../config/sessions.js";
+import {
+  getOrchestrationCatalogProvider,
+  normalizeSessionOrchestrationBinding,
+  type SessionOrchestrationBinding,
+} from "../../infra/orchestration-catalog-service.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import {
   stripInlineDirectiveTagsForDisplay,
@@ -69,6 +78,10 @@ const CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES = 128 * 1024;
 const CHAT_HISTORY_OVERSIZED_PLACEHOLDER = "[chat.history omitted: message too large]";
 let chatHistoryPlaceholderEmitCount = 0;
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function stripDisallowedChatControlChars(message: string): string {
   let output = "";
   for (const char of message) {
@@ -88,6 +101,73 @@ export function sanitizeChatSendMessageInput(
     return { ok: false, error: "message must not contain null bytes" };
   }
   return { ok: true, message: stripDisallowedChatControlChars(normalized) };
+}
+
+function parseOptionalBindingString(value: unknown): string | undefined | null {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function parseOptionalPlannerMode(
+  value: unknown,
+): SessionOrchestrationBinding["plannerMode"] | null | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  if (trimmed === "plan-only" || trimmed === "plan-and-run") {
+    return trimmed;
+  }
+  return null;
+}
+
+function parseChatOrchestrationSetParams(params: unknown):
+  | {
+      ok: true;
+      sessionKey: string;
+      orchestration: SessionOrchestrationBinding | undefined;
+    }
+  | { ok: false; error: string } {
+  if (!isObjectRecord(params)) {
+    return { ok: false, error: "sessionKey is required" };
+  }
+  const sessionKey = typeof params.sessionKey === "string" ? params.sessionKey.trim() : "";
+  if (!sessionKey) {
+    return { ok: false, error: "sessionKey is required" };
+  }
+  const roleId = parseOptionalBindingString(params.roleId);
+  if (roleId === null) {
+    return { ok: false, error: "roleId must be a string when provided" };
+  }
+  const plannerTargetId = parseOptionalBindingString(params.plannerTargetId);
+  if (plannerTargetId === null) {
+    return { ok: false, error: "plannerTargetId must be a string when provided" };
+  }
+  const plannerMode = parseOptionalPlannerMode(params.plannerMode);
+  if (plannerMode === null) {
+    return { ok: false, error: 'plannerMode must be "plan-only" or "plan-and-run"' };
+  }
+  return {
+    ok: true,
+    sessionKey,
+    orchestration: normalizeSessionOrchestrationBinding({
+      roleId: roleId ?? undefined,
+      plannerTargetId: plannerTargetId ?? undefined,
+      plannerMode: plannerMode ?? undefined,
+    }),
+  };
 }
 
 function truncateChatHistoryText(text: string): { text: string; truncated: boolean } {
@@ -596,6 +676,64 @@ export const chatHandlers: GatewayRequestHandlers = {
       messages: bounded.messages,
       thinkingLevel,
       verboseLevel,
+      orchestration: entry?.orchestration,
+    });
+  },
+  "chat.orchestration.set": async ({ params, respond }) => {
+    const parsed = parseChatOrchestrationSetParams(params);
+    if (!parsed.ok) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, parsed.error));
+      return;
+    }
+    const provider = getOrchestrationCatalogProvider();
+    if (!provider) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.UNAVAILABLE, "orchestration catalog is unavailable"),
+      );
+      return;
+    }
+    if (parsed.orchestration?.roleId && !provider.getRole(parsed.orchestration.roleId)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `Unknown orchestration role: ${parsed.orchestration.roleId}`,
+        ),
+      );
+      return;
+    }
+    if (
+      parsed.orchestration?.plannerTargetId &&
+      !provider.getTarget(parsed.orchestration.plannerTargetId)
+    ) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `Unknown planner target: ${parsed.orchestration.plannerTargetId}`,
+        ),
+      );
+      return;
+    }
+    const { storePath, canonicalKey } = loadSessionEntry(parsed.sessionKey);
+    const updated = await updateSessionStore(storePath, (store) => {
+      const next = mergeSessionEntry(store[canonicalKey], {});
+      if (parsed.orchestration) {
+        next.orchestration = parsed.orchestration;
+      } else {
+        delete next.orchestration;
+      }
+      store[canonicalKey] = next;
+      return next;
+    });
+    respond(true, {
+      ok: true,
+      sessionKey: canonicalKey,
+      orchestration: updated.orchestration,
     });
   },
   "chat.abort": ({ params, respond, context }) => {

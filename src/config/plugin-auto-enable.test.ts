@@ -169,6 +169,37 @@ describe("applyPluginAutoEnable", () => {
     expect(result.config.plugins?.entries?.acpx?.enabled).toBeUndefined();
   });
 
+  it("auto-enables codely-acp plugin when codely-acp backend is configured", () => {
+    const result = applyPluginAutoEnable({
+      config: {
+        acp: {
+          enabled: true,
+          backend: "codely-acp",
+        },
+      },
+      env: {},
+    });
+
+    expect(result.config.plugins?.entries?.["codely-acp"]?.enabled).toBe(true);
+    expect(result.changes.join("\n")).toContain(
+      "Codely ACP runtime configured, enabled automatically.",
+    );
+  });
+
+  it("auto-enables codely-acp plugin when codely-acp-ws backend is configured", () => {
+    const result = applyPluginAutoEnable({
+      config: {
+        acp: {
+          enabled: true,
+          backend: "codely-acp-ws",
+        },
+      },
+      env: {},
+    });
+
+    expect(result.config.plugins?.entries?.["codely-acp"]?.enabled).toBe(true);
+  });
+
   it("skips when plugins are globally disabled", () => {
     const result = applyPluginAutoEnable({
       config: {

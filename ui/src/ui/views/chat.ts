@@ -9,7 +9,11 @@ import {
 import { normalizeMessage, normalizeRoleForGrouping } from "../chat/message-normalizer.ts";
 import { icons } from "../icons.ts";
 import { detectTextDirection } from "../text-direction.ts";
-import type { SessionsListResult } from "../types.ts";
+import type {
+  ChatOrchestrationBinding,
+  OrchestrationCatalogResult,
+  SessionsListResult,
+} from "../types.ts";
 import type { ChatItem, MessageGroup } from "../types/chat-types.ts";
 import type { ChatAttachment, ChatQueueItem } from "../ui-types.ts";
 import {
@@ -41,6 +45,10 @@ export type ChatProps = {
   sessionKey: string;
   onSessionKeyChange: (next: string) => void;
   thinkingLevel: string | null;
+  orchestration?: ChatOrchestrationBinding | null;
+  orchestrationCatalog?: OrchestrationCatalogResult | null;
+  orchestrationCatalogLoading?: boolean;
+  orchestrationCatalogError?: string | null;
   showThinking: boolean;
   loading: boolean;
   sending: boolean;
@@ -76,6 +84,9 @@ export type ChatProps = {
   onScrollToBottom?: () => void;
   // Event handlers
   onRefresh: () => void;
+  onOrchestrationRoleChange?: (roleId: string | null) => void;
+  onOrchestrationTargetChange?: (targetId: string | null) => void;
+  onPlannerModeChange?: (mode: "plan-only" | "plan-and-run") => void;
   onToggleFocusMode: () => void;
   onDraftChange: (next: string) => void;
   onSend: () => void;
@@ -251,6 +262,110 @@ function renderAttachmentPreview(props: ChatProps) {
   `;
 }
 
+function renderPlannerControls(props: ChatProps) {
+  const catalog = props.orchestrationCatalog;
+  const loading = Boolean(props.orchestrationCatalogLoading);
+  const error = props.orchestrationCatalogError;
+  if (!loading && !error && !catalog) {
+    return nothing;
+  }
+
+  const selectedRoleId = props.orchestration?.roleId ?? "";
+  const selectedTargetId = props.orchestration?.plannerTargetId ?? "";
+  const selectedMode = props.orchestration?.plannerMode ?? "plan-only";
+  const roleCount = catalog?.roles.length ?? 0;
+  const targetCount = catalog?.targets.length ?? 0;
+  const plannerActive = Boolean(selectedRoleId || selectedTargetId);
+  const defaultHint =
+    !plannerActive && catalog
+      ? [catalog.defaultPlannerRoleId, catalog.defaultPlannerTargetId].filter(Boolean).join(" / ")
+      : "";
+
+  return html`
+    <details class="chat-planner">
+      <summary class="chat-planner__summary">
+        <div class="chat-planner__header">
+          <div>
+            <div class="chat-planner__title">Task Planner</div>
+            <div class="chat-planner__meta">
+              ${
+                loading
+                  ? "Loading orchestration catalog..."
+                  : `${roleCount} roles • ${targetCount} targets • schema ${catalog?.plannerOutputSchemaVersion ?? "n/a"}`
+              }
+            </div>
+          </div>
+          <span class="chat-planner__status ${plannerActive ? "is-active" : ""}">
+            ${plannerActive ? "Active" : "Inactive"}
+          </span>
+        </div>
+      </summary>
+      ${error ? html`<div class="chat-planner__error">${error}</div>` : nothing}
+      <div class="chat-planner__grid">
+        <label class="field">
+          <span>Planner role</span>
+          <select
+            .value=${selectedRoleId}
+            ?disabled=${!props.connected || !catalog || roleCount === 0}
+            @change=${(event: Event) =>
+              props.onOrchestrationRoleChange?.((event.target as HTMLSelectElement).value || null)}
+          >
+            <option value="">No planner role</option>
+            ${(catalog?.roles ?? []).map(
+              (role) => html`
+                  <option value=${role.roleId}>${role.title} (${role.roleId})</option>
+                `,
+            )}
+          </select>
+        </label>
+        <label class="field">
+          <span>Planner target</span>
+          <select
+            .value=${selectedTargetId}
+            ?disabled=${!props.connected || !catalog || targetCount === 0}
+            @change=${(event: Event) =>
+              props.onOrchestrationTargetChange?.(
+                (event.target as HTMLSelectElement).value || null,
+              )}
+          >
+            <option value="">No planner target</option>
+            ${(catalog?.targets ?? []).map(
+              (target) => html`
+                  <option value=${target.targetId}>
+                    ${target.targetId} (${target.agentId} • ${target.backendId})
+                  </option>
+                `,
+            )}
+          </select>
+        </label>
+        <label class="field">
+          <span>Planner mode</span>
+          <select
+            .value=${selectedMode}
+            ?disabled=${!props.connected}
+            @change=${(event: Event) =>
+              props.onPlannerModeChange?.(
+                (event.target as HTMLSelectElement).value as "plan-only" | "plan-and-run",
+              )}
+          >
+            <option value="plan-only">Plan only</option>
+            <option value="plan-and-run">Plan and run</option>
+          </select>
+        </label>
+      </div>
+      <div class="chat-planner__hint">
+        ${
+          plannerActive
+            ? "Use /orch plan, /orch create, or /orch run to generate and execute task plans with this binding."
+            : defaultHint
+              ? `Select a role and target for /orch plan commands. Catalog defaults: ${defaultHint}.`
+              : "Select a role and target for /orch plan commands."
+        }
+      </div>
+    </details>
+  `;
+}
+
 export function renderChat(props: ChatProps) {
   const canCompose = props.connected;
   const isBusy = props.sending || props.stream !== null;
@@ -372,6 +487,7 @@ export function renderChat(props: ChatProps) {
       }
 
       ${agentBar}
+      ${renderPlannerControls(props)}
       ${props.multiView ? multiPanel : nothing}
 
       <div

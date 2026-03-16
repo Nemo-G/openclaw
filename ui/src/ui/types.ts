@@ -456,6 +456,46 @@ export type SessionsPatchResult = {
   };
 };
 
+export type ChatOrchestrationBinding = {
+  roleId?: string;
+  plannerTargetId?: string;
+  plannerMode?: "plan-only" | "plan-and-run";
+};
+
+export type OrchestrationRole = {
+  roleId: string;
+  title: string;
+  preamble: string;
+  labels?: string[];
+};
+
+export type OrchestrationTarget = {
+  targetId: string;
+  backendId: string;
+  agentId: string;
+  cwd: string;
+  remoteEndpointId?: string;
+  labels?: string[];
+  env?: Record<string, string>;
+  concurrency?: { maxActiveRuns: number };
+};
+
+export type OrchestrationCatalogResult = {
+  roles: OrchestrationRole[];
+  targets: OrchestrationTarget[];
+  supportedBackends: string[];
+  plannerOutputSchemaVersion: string;
+  schedulerPolicy: {
+    graphType: string;
+    nodeFields: string[];
+    targetConcurrency: string;
+    workerSessionReuse: string;
+    executionContext: string;
+  };
+  defaultPlannerRoleId?: string;
+  defaultPlannerTargetId?: string;
+};
+
 export type {
   CostUsageDailyEntry,
   CostUsageSummary,
@@ -623,6 +663,37 @@ export type SkillStatusReport = {
   managedSkillsDir: string;
   skills: SkillStatusEntry[];
 };
+
+export type TaskOrchNodeSnapshot = {
+  nodeId: string;
+  roleId: string;
+  targetId: string;
+  task: string;
+  status: string;
+  sessionKey?: string;
+  lastRequestId?: string;
+  startedAt?: number;
+  completedAt?: number;
+  lastError?: string;
+  result?: string;
+};
+
+export type TaskOrchEdge = {
+  from: string;
+  to: string;
+};
+
+export type TaskOrchSnapshot = {
+  id: string;
+  title: string;
+  status: string;
+  nodes: Record<string, TaskOrchNodeSnapshot>;
+  edges: TaskOrchEdge[];
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type TaskOrchSummary = TaskOrchSnapshot;
 
 export type StatusSummary = Record<string, unknown>;
 

@@ -27,6 +27,7 @@ type SessionEntry = {
   child: ChildProcess;
   sessionId: string;
   cwd: string;
+  env?: Record<string, string>;
   /** Swappable per-turn handler; set before each prompt(), cleared after. */
   onUpdate: ((notification: SessionNotification) => void) | null;
 };
@@ -96,6 +97,7 @@ export class CodelyAcpRuntime implements AcpRuntime {
     }
 
     const cwd = input.cwd?.trim() || this.config.cwd;
+    const env = input.env && Object.keys(input.env).length > 0 ? { ...input.env } : undefined;
     const args = this.buildServerArgs();
     this.logger?.info?.(
       `codely-acp: spawning ${this.config.command} ${args.join(" ")} (cwd=${cwd})`,
@@ -104,6 +106,7 @@ export class CodelyAcpRuntime implements AcpRuntime {
     const child = spawn(this.config.command, args, {
       stdio: ["pipe", "pipe", "inherit"],
       cwd,
+      env: env ? { ...process.env, ...env } : { ...process.env },
     });
 
     if (!child.stdin || !child.stdout) {
@@ -119,6 +122,7 @@ export class CodelyAcpRuntime implements AcpRuntime {
       child,
       sessionId: "",
       cwd,
+      env,
       onUpdate: null,
     };
 

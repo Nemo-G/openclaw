@@ -1137,6 +1137,7 @@
                 "group": "Gateway",
                 "pages": [
                   "gateway/index",
+                  "gateway/chat-orchestration",
                   {
                     "group": "Configuration and operations",
                     "pages": [

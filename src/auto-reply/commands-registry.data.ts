@@ -181,6 +181,14 @@ function buildChatCommands(): ChatCommandDefinition[] {
       category: "management",
     }),
     defineChatCommand({
+      key: "orch",
+      description: "Manage orchestration roles, targets, plans, and tasks.",
+      textAliases: ["/orch", "/orchestration"],
+      acceptsArgs: true,
+      scope: "text",
+      category: "management",
+    }),
+    defineChatCommand({
       key: "approve",
       nativeName: "approve",
       description: "Approve or deny exec requests.",

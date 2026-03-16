@@ -364,6 +364,12 @@ function resolveConfiguredPlugins(
       reason: "ACP runtime configured",
     });
   }
+  if (backendRaw === "codely-acp" || backendRaw === "codely-acp-ws") {
+    changes.push({
+      pluginId: "codely-acp",
+      reason: "Codely ACP runtime configured",
+    });
+  }
   return changes;
 }
 

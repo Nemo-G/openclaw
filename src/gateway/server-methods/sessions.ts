@@ -482,6 +482,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         origin: snapshotSessionOrigin(entry),
         lastChannel: entry?.lastChannel,
         lastTo: entry?.lastTo,
+        orchestration: entry?.orchestration,
         skillsSnapshot: entry?.skillsSnapshot,
         // Reset token counts to 0 on session reset (#1523)
         inputTokens: 0,

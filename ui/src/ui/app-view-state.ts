@@ -35,11 +35,15 @@ import type {
   PresenceEntry,
   SessionsUsageResult,
   CostUsageSummary,
+  ChatOrchestrationBinding,
   SessionUsageTimeSeries,
   SessionsListResult,
+  OrchestrationCatalogResult,
   SkillStatusReport,
   ToolsCatalogResult,
   StatusSummary,
+  TaskOrchSnapshot,
+  TaskOrchSummary,
 } from "./types.ts";
 import type { ChatAttachment, ChatQueueItem, CronFormState } from "./ui-types.ts";
 import type { NostrProfileFormState } from "./views/channels.nostr-profile-form.ts";
@@ -75,6 +79,7 @@ export type AppViewState = {
   fallbackStatus: FallbackStatus | null;
   chatAvatarUrl: string | null;
   chatThinkingLevel: string | null;
+  chatOrchestration: ChatOrchestrationBinding | null;
   chatQueue: ChatQueueItem[];
   chatManualRefreshInFlight: boolean;
   nodesLoading: boolean;
@@ -201,6 +206,20 @@ export type AppViewState = {
   usageLogFilterQuery: string;
   chatMultiView: boolean;
   chatAgentPanels: Record<string, { messages: unknown[]; stream: string | null; loading: boolean }>;
+  orchestrationCatalogLoading: boolean;
+  orchestrationCatalogError: string | null;
+  orchestrationCatalog: OrchestrationCatalogResult | null;
+  tasksLoading: boolean;
+  tasksError: string | null;
+  tasksList: TaskOrchSummary[];
+  tasksSelectedId: string | null;
+  tasksDetail: TaskOrchSnapshot | null;
+  tasksDetailLoading: boolean;
+  tasksSelectedNodeId: string | null;
+  tasksCreateDraft: string;
+  tasksCreateError: string | null;
+  tasksCreating: boolean;
+  tasksShowCreateForm: boolean;
   endpointsLoading: boolean;
   endpointsError: string | null;
   endpointsList: AcpEndpointEntry[];

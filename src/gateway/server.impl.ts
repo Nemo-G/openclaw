@@ -1,4 +1,5 @@
 import path from "node:path";
+import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
@@ -32,6 +33,14 @@ import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js
 import { onHeartbeatEvent } from "../infra/heartbeat-events.js";
 import { startHeartbeatRunner, type HeartbeatRunner } from "../infra/heartbeat-runner.js";
 import { getMachineDisplayName } from "../infra/machine-name.js";
+import {
+  buildOrchestrationCatalog,
+  setOrchestrationCatalogProvider,
+} from "../infra/orchestration-catalog-service.js";
+import {
+  createOrchestrationService,
+  setOrchestrationService,
+} from "../infra/orchestration-service.js";
 import { ensureOpenClawCliOnPath } from "../infra/path-env.js";
 import { setGatewaySigusr1RestartPolicy, setPreRestartDeferralCheck } from "../infra/restart.js";
 import {
@@ -55,7 +64,6 @@ import {
   prepareSecretsRuntimeSnapshot,
 } from "../secrets/runtime.js";
 import { runOnboardingWizard } from "../wizard/onboarding.js";
-import { AcpEndpointStore } from "./acp-endpoints/store.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.js";
 import { startChannelHealthMonitor } from "./channel-health-monitor.js";
 import { startGatewayConfigReloader } from "./config-reload.js";
@@ -76,10 +84,13 @@ import { applyGatewayLaneConcurrency } from "./server-lanes.js";
 import { startGatewayMaintenanceTimers } from "./server-maintenance.js";
 import { GATEWAY_EVENTS, listGatewayMethods } from "./server-methods-list.js";
 import { coreGatewayHandlers } from "./server-methods.js";
-import { createAcpEndpointHandlers } from "./server-methods/acp-endpoints.js";
 import { createExecApprovalHandlers } from "./server-methods/exec-approval.js";
 import { safeParseJson } from "./server-methods/nodes.helpers.js";
+import { createOrchestrationHandlers } from "./server-methods/orchestration.js";
+import { createRolesHandlers } from "./server-methods/roles.js";
 import { createSecretsHandlers } from "./server-methods/secrets.js";
+import { createTargetsHandlers } from "./server-methods/targets.js";
+import { createTasksHandlers } from "./server-methods/tasks.js";
 import { hasConnectedMobileNode } from "./server-mobile-nodes.js";
 import { loadGatewayModelCatalog } from "./server-model-catalog.js";
 import { createNodeSubscriptionManager } from "./server-node-subscriptions.js";
@@ -101,7 +112,17 @@ import {
   refreshGatewayHealthSnapshot,
 } from "./server/health-state.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
+import { loadSessionEntry } from "./session-utils.js";
 import { ensureGatewayStartupAuth } from "./startup-auth.js";
+import { RolesStore } from "./task-orchestration/roles-store.js";
+import { TaskScheduler } from "./task-orchestration/scheduler.js";
+import { TargetsStore } from "./task-orchestration/targets-store.js";
+import { TasksStore } from "./task-orchestration/tasks-store.js";
+import {
+  TASKS_NODE_UPDATED_EVENT,
+  TASKS_UPDATED_EVENT,
+  type TaskSchedulerEvent,
+} from "./task-orchestration/types.js";
 
 export { __resetModelCatalogCacheForTest } from "./server-model-catalog.js";
 
@@ -674,18 +695,86 @@ export async function startGatewayServer(
     })().catch((err) => log.error(`Delivery recovery failed: ${String(err)}`));
   }
 
-  const endpointStore = new AcpEndpointStore(
-    path.join(path.dirname(CONFIG_PATH), "gateway", "acp-endpoints.json"),
-  );
-  await endpointStore.init();
-  const acpEndpointHandlers = createAcpEndpointHandlers({
-    getEndpointStore: () => endpointStore,
-  });
-
   const execApprovalManager = new ExecApprovalManager();
   const execApprovalForwarder = createExecApprovalForwarder();
   const execApprovalHandlers = createExecApprovalHandlers(execApprovalManager, {
     forwarder: execApprovalForwarder,
+  });
+  const gatewayStateDir = path.join(path.dirname(CONFIG_PATH), "gateway");
+  const targetsStore = new TargetsStore(path.join(gatewayStateDir, "targets.json"));
+  const rolesStore = new RolesStore(path.join(gatewayStateDir, "roles.json"));
+  const tasksStore = new TasksStore(path.join(gatewayStateDir, "tasks.json"));
+  await Promise.all([targetsStore.init(), rolesStore.init(), tasksStore.init()]);
+  const emitTaskEvent = (event: TaskSchedulerEvent) => {
+    if (event.type === "task.updated") {
+      broadcast(TASKS_UPDATED_EVENT, { task: event.task }, { dropIfSlow: true });
+      return;
+    }
+    if (event.type === "task.deleted") {
+      broadcast(TASKS_UPDATED_EVENT, { taskId: event.taskId, deleted: true }, { dropIfSlow: true });
+      return;
+    }
+    broadcast(
+      TASKS_NODE_UPDATED_EVENT,
+      {
+        taskId: event.taskId,
+        nodeId: event.nodeId,
+        node: event.node,
+        taskStatus: event.taskStatus,
+      },
+      { dropIfSlow: true },
+    );
+  };
+  const acpManager = getAcpSessionManager();
+  const taskScheduler = new TaskScheduler({
+    targetsStore,
+    rolesStore,
+    tasksStore,
+    acpManager,
+    cfg: () => cfgAtStart,
+    emit: emitTaskEvent,
+  });
+  const targetsHandlers = createTargetsHandlers({
+    store: targetsStore,
+    acpManager,
+    cfg: () => cfgAtStart,
+  });
+  const orchestrationService = createOrchestrationService({
+    rolesStore,
+    targetsStore,
+    tasksStore,
+    scheduler: taskScheduler,
+    acpManager,
+    cfg: () => cfgAtStart,
+    emit: emitTaskEvent,
+    getSessionBinding: (sessionKey) => loadSessionEntry(sessionKey).entry?.orchestration,
+    log: { error: (message) => log.error(message) },
+  });
+  setOrchestrationCatalogProvider({
+    getCatalog: () =>
+      buildOrchestrationCatalog({
+        roles: rolesStore.list(),
+        targets: targetsStore.list(),
+      }),
+    getSessionBinding: (sessionKey) => loadSessionEntry(sessionKey).entry?.orchestration,
+    getRole: (roleId) => rolesStore.get(roleId) ?? undefined,
+    getTarget: (targetId) => targetsStore.get(targetId) ?? undefined,
+  });
+  setOrchestrationService(orchestrationService);
+  const orchestrationHandlers = createOrchestrationHandlers({
+    rolesStore,
+    targetsStore,
+  });
+  const rolesHandlers = createRolesHandlers({
+    store: rolesStore,
+  });
+  const tasksHandlers = createTasksHandlers({
+    targetsStore,
+    rolesStore,
+    tasksStore,
+    scheduler: taskScheduler,
+    emit: emitTaskEvent,
+    orchestrationService,
   });
   const secretsHandlers = createSecretsHandlers({
     reloadSecrets: async () => {
@@ -722,7 +811,10 @@ export async function startGatewayServer(
       ...pluginRegistry.gatewayHandlers,
       ...execApprovalHandlers,
       ...secretsHandlers,
-      ...acpEndpointHandlers,
+      ...orchestrationHandlers,
+      ...targetsHandlers,
+      ...rolesHandlers,
+      ...tasksHandlers,
     },
     broadcast,
     context: {
@@ -819,7 +911,6 @@ export async function startGatewayServer(
       logHooks,
       logChannels,
       logBrowser,
-      endpointStore,
     }));
   }
 
@@ -941,6 +1032,8 @@ export async function startGatewayServer(
       browserAuthRateLimiter.dispose();
       channelHealthMonitor?.stop();
       clearSecretsRuntimeSnapshot();
+      setOrchestrationCatalogProvider(null);
+      setOrchestrationService(null);
       await close(opts);
     },
   };

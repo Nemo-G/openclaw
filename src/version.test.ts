@@ -7,6 +7,7 @@ import {
   readVersionFromBuildInfoForModuleUrl,
   readVersionFromPackageJsonForModuleUrl,
   resolveRuntimeServiceVersion,
+  resolveVersion,
   resolveVersionFromModuleUrl,
 } from "./version.js";
 
@@ -131,5 +132,22 @@ describe("version resolution", () => {
         "fallback",
       ),
     ).toBe("fallback");
+  });
+
+  it("prefers OPENCLAW_VERSION over embedded and package metadata for VERSION", async () => {
+    await withTempDir(async (root) => {
+      await writeJsonFixture(root, "package.json", { name: "openclaw", version: "1.2.3" });
+      const moduleUrl = await ensureModuleFixture(root);
+      expect(
+        resolveVersion({
+          env: {
+            OPENCLAW_VERSION: "1.2.3+codely",
+            OPENCLAW_BUNDLED_VERSION: "7.7.7",
+          },
+          moduleUrl,
+          embeddedVersion: "8.8.8",
+        }),
+      ).toBe("1.2.3+codely");
+    });
   });
 });

@@ -1,0 +1,18 @@
+{
+  "title": "Quick Code Review",
+  "nodes": [
+    {
+      "nodeId": "scan",
+      "roleId": "reviewer",
+      "targetId": "test-target",
+      "task": "List the files in the current directory and report what you see. Just use ls."
+    },
+    {
+      "nodeId": "summary",
+      "roleId": "reviewer",
+      "targetId": "test-target",
+      "task": "Summarize: the scan step is complete. Say 'review done'."
+    }
+  ],
+  "edges": [{ "from": "scan", "to": "summary" }]
+}

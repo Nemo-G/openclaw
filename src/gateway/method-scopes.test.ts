@@ -14,6 +14,35 @@ describe("method scope resolution", () => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod("poll")).toEqual(["operator.write"]);
   });
 
+  it("classifies acp endpoint methods as admin", () => {
+    expect(resolveLeastPrivilegeOperatorScopesForMethod("acp.endpoints.list")).toEqual([
+      "operator.admin",
+    ]);
+    expect(resolveLeastPrivilegeOperatorScopesForMethod("acp.endpoints.sync")).toEqual([
+      "operator.admin",
+    ]);
+  });
+
+  it("classifies orchestration methods as admin", () => {
+    expect(resolveLeastPrivilegeOperatorScopesForMethod("orchestration.catalog")).toEqual([
+      "operator.admin",
+    ]);
+    expect(resolveLeastPrivilegeOperatorScopesForMethod("targets.list")).toEqual([
+      "operator.admin",
+    ]);
+    expect(resolveLeastPrivilegeOperatorScopesForMethod("roles.create")).toEqual([
+      "operator.admin",
+    ]);
+    expect(resolveLeastPrivilegeOperatorScopesForMethod("tasks.run")).toEqual(["operator.admin"]);
+    expect(resolveLeastPrivilegeOperatorScopesForMethod("tasks.plan")).toEqual(["operator.admin"]);
+  });
+
+  it("classifies chat.orchestration.set as write", () => {
+    expect(resolveLeastPrivilegeOperatorScopesForMethod("chat.orchestration.set")).toEqual([
+      "operator.write",
+    ]);
+  });
+
   it("returns empty scopes for unknown methods", () => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod("totally.unknown.method")).toEqual([]);
   });

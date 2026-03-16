@@ -73,9 +73,7 @@ function parseCodelyPluginConfig(value: unknown): ParseResult {
 
 export function createCodelyPluginConfigSchema(): OpenClawPluginConfigSchema {
   return {
-    safeParse(
-      value: unknown,
-    ):
+    safeParse(value: unknown):
       | { success: true; data?: unknown }
       | {
           success: false;

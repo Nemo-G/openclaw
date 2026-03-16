@@ -318,6 +318,100 @@ describe("gateway server chat", () => {
     }
   });
 
+  test("persists chat orchestration bindings and returns them from chat.history", async () => {
+    const sessionDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-gw-"));
+    const roleId = `planner-role-${Date.now()}`;
+    const targetId = `planner-target-${Date.now()}`;
+    try {
+      testState.sessionStorePath = path.join(sessionDir, "sessions.json");
+      await writeSessionStore({
+        entries: {
+          main: {
+            sessionId: "sess-main",
+            updatedAt: Date.now(),
+          },
+        },
+      });
+
+      const createRoleRes = await rpcReq(ws, "roles.create", {
+        roleId,
+        title: "Planner",
+        preamble: "Plan implementation work as a DAG.",
+      });
+      expect(createRoleRes.ok).toBe(true);
+
+      const createTargetRes = await rpcReq(ws, "targets.create", {
+        targetId,
+        agentId: "main",
+        backendId: "codely-cli",
+        cwd: "/tmp",
+      });
+      expect(createTargetRes.ok).toBe(true);
+
+      const catalogRes = await rpcReq<{
+        roles?: Array<{ roleId: string }>;
+        targets?: Array<{ targetId: string }>;
+      }>(ws, "orchestration.catalog", {});
+      expect(catalogRes.ok).toBe(true);
+      expect(catalogRes.payload?.roles?.some((role) => role.roleId === roleId)).toBe(true);
+      expect(catalogRes.payload?.targets?.some((target) => target.targetId === targetId)).toBe(
+        true,
+      );
+
+      const bindRes = await rpcReq<{
+        orchestration?: {
+          roleId?: string;
+          plannerTargetId?: string;
+          plannerMode?: string;
+        };
+      }>(ws, "chat.orchestration.set", {
+        sessionKey: "main",
+        roleId,
+        plannerTargetId: targetId,
+        plannerMode: "plan-only",
+      });
+      expect(bindRes.ok).toBe(true);
+      expect(bindRes.payload?.orchestration).toMatchObject({
+        roleId,
+        plannerTargetId: targetId,
+        plannerMode: "plan-only",
+      });
+
+      const historyRes = await rpcReq<{
+        orchestration?: {
+          roleId?: string;
+          plannerTargetId?: string;
+          plannerMode?: string;
+        };
+      }>(ws, "chat.history", {
+        sessionKey: "main",
+      });
+      expect(historyRes.ok).toBe(true);
+      expect(historyRes.payload?.orchestration).toMatchObject({
+        roleId,
+        plannerTargetId: targetId,
+        plannerMode: "plan-only",
+      });
+
+      const clearRes = await rpcReq(ws, "chat.orchestration.set", {
+        sessionKey: "main",
+        roleId: null,
+        plannerTargetId: null,
+        plannerMode: null,
+      });
+      expect(clearRes.ok).toBe(true);
+
+      const clearedHistoryRes = await rpcReq<{ orchestration?: unknown }>(ws, "chat.history", {
+        sessionKey: "main",
+      });
+      expect(clearedHistoryRes.ok).toBe(true);
+      expect(clearedHistoryRes.payload?.orchestration).toBeUndefined();
+    } finally {
+      testState.sessionStorePath = undefined;
+      await fs.rm(sessionDir, { recursive: true, force: true });
+    }
+  });
+
   test("routes chat.send slash commands without agent runs", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-gw-"));
     try {

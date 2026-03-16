@@ -26,7 +26,9 @@ import {
   removeExecApproval,
 } from "./controllers/exec-approval.ts";
 import { loadNodes } from "./controllers/nodes.ts";
+import { loadOrchestrationCatalog } from "./controllers/orchestration.ts";
 import { loadSessions } from "./controllers/sessions.ts";
+import { loadTasks } from "./controllers/tasks.ts";
 import {
   resolveGatewayErrorDetailCode,
   type GatewayEventFrame,
@@ -35,6 +37,7 @@ import {
 import { GatewayBrowserClient } from "./gateway.ts";
 import type { Tab } from "./navigation.ts";
 import type { UiSettings } from "./storage.ts";
+import type { TaskOrchSnapshot, TaskOrchSummary, TaskOrchNodeSnapshot } from "./types.ts";
 import type {
   AgentsListResult,
   PresenceEntry,
@@ -77,6 +80,14 @@ type GatewayHost = {
   updateAvailable: UpdateAvailable | null;
   chatMultiView: boolean;
   chatAgentPanels: Record<string, { messages: unknown[]; stream: string | null; loading: boolean }>;
+  tasksLoading: boolean;
+  tasksError: string | null;
+  tasksList: TaskOrchSummary[];
+  tasksSelectedId: string | null;
+  tasksDetail: TaskOrchSnapshot | null;
+  tasksDetailLoading: boolean;
+  tasksSelectedNodeId: string | null;
+  requestUpdate: () => void;
 };
 
 type SessionDefaultsSnapshot = {
@@ -171,6 +182,7 @@ export function connectGateway(host: GatewayHost) {
       resetToolStream(host as unknown as Parameters<typeof resetToolStream>[0]);
       void loadAssistantIdentity(host as unknown as OpenClawApp);
       void loadAgents(host as unknown as OpenClawApp);
+      void loadOrchestrationCatalog(host as unknown as OpenClawApp);
       void loadToolsCatalog(host as unknown as OpenClawApp);
       void loadNodes(host as unknown as OpenClawApp, { quiet: true });
       void loadDevices(host as unknown as OpenClawApp, { quiet: true });
@@ -384,6 +396,46 @@ function handleGatewayEventUnsafe(host: GatewayHost, evt: GatewayEventFrame) {
   if (evt.event === GATEWAY_EVENT_UPDATE_AVAILABLE) {
     const payload = evt.payload as GatewayUpdateAvailableEventPayload | undefined;
     host.updateAvailable = payload?.updateAvailable ?? null;
+  }
+
+  if (evt.event === "tasks.updated") {
+    if (host.tab === "tasks") {
+      void loadTasks(host as unknown as Parameters<typeof loadTasks>[0]);
+    }
+    const payload = evt.payload as { task?: TaskOrchSnapshot } | undefined;
+    if (host.tasksDetail && payload?.task?.id === host.tasksDetail.id) {
+      host.tasksDetail = payload.task;
+      host.requestUpdate();
+    }
+    return;
+  }
+
+  if (evt.event === "tasks.node.updated") {
+    const payload = evt.payload as
+      | {
+          taskId?: string;
+          nodeId?: string;
+          node?: TaskOrchNodeSnapshot;
+          taskStatus?: string;
+        }
+      | undefined;
+    if (
+      host.tasksDetail &&
+      payload?.taskId === host.tasksDetail.id &&
+      payload?.nodeId &&
+      payload?.node
+    ) {
+      host.tasksDetail = {
+        ...host.tasksDetail,
+        status: payload.taskStatus ?? host.tasksDetail.status,
+        nodes: {
+          ...host.tasksDetail.nodes,
+          [payload.nodeId]: payload.node,
+        },
+      };
+      host.requestUpdate();
+    }
+    return;
   }
 }
 

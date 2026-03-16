@@ -64,6 +64,7 @@ const resolveSessionStoreEntry = (
 ): {
   sessionKey?: string;
   entry?: SessionEntry;
+  agentId?: string;
 } => {
   const targetSessionKey =
     ctx.CommandSource === "native" ? ctx.CommandTargetSessionKey?.trim() : undefined;
@@ -77,11 +78,13 @@ const resolveSessionStoreEntry = (
     const store = loadSessionStore(storePath);
     return {
       sessionKey,
+      agentId,
       entry: store[sessionKey.toLowerCase()] ?? store[sessionKey],
     };
   } catch {
     return {
       sessionKey,
+      agentId,
     };
   }
 };

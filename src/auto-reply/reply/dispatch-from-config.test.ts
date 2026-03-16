@@ -1,11 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AcpRuntimeError } from "../../acp/runtime/errors.js";
 import type { OpenClawConfig } from "../../config/config.js";
+import {
+  buildOrchestrationCatalog,
+  setOrchestrationCatalogProvider,
+} from "../../infra/orchestration-catalog-service.js";
 import type { SessionBindingRecord } from "../../infra/outbound/session-binding-service.js";
 import { createInternalHookEventPayload } from "../../test-utils/internal-hook-event-payload.js";
 import type { MsgContext } from "../templating.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
 import type { ReplyDispatcher } from "./reply-dispatcher.js";
+import { BARE_SESSION_RESET_PROMPT } from "./session-reset-prompt.js";
 import { buildTestCtx } from "./test-ctx.js";
 
 type AbortResult = { handled: boolean; aborted: boolean; stoppedSubagents?: number };
@@ -114,6 +119,40 @@ vi.mock("../../acp/runtime/session-meta.js", () => ({
 vi.mock("../../acp/runtime/registry.js", () => ({
   requireAcpRuntimeBackend: acpMocks.requireAcpRuntimeBackend,
 }));
+vi.mock("../../acp/control-plane/manager.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../acp/control-plane/manager.js")>();
+  const initializeSession = vi.fn(async () => ({
+    runtime: {} as unknown,
+    handle: {
+      sessionKey: "mock",
+      backend: "acpx",
+      runtimeSessionName: "runtime:mock",
+      cwd: "/tmp",
+    },
+    meta: {
+      backend: "acpx",
+      agent: "codex",
+      runtimeSessionName: "runtime:mock",
+      mode: "persistent",
+      state: "idle",
+      lastActivityAt: Date.now(),
+    },
+  }));
+
+  return {
+    ...actual,
+    getAcpSessionManager: () => {
+      const manager = actual.getAcpSessionManager();
+      return Object.assign(manager, {
+        initializeSession,
+      });
+    },
+    __testing: {
+      ...actual.__testing,
+      initializeSession,
+    },
+  };
+});
 vi.mock("../../infra/outbound/session-binding-service.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../infra/outbound/session-binding-service.js")>();
@@ -205,6 +244,7 @@ async function dispatchTwiceWithFreshDispatchers(params: Omit<DispatchReplyArgs,
 
 describe("dispatchReplyFromConfig", () => {
   beforeEach(() => {
+    setOrchestrationCatalogProvider(null);
     acpManagerTesting.resetAcpSessionManagerForTests();
     resetInboundDedupe();
     acpMocks.listAcpSessionEntries.mockReset().mockResolvedValue([]);
@@ -232,6 +272,177 @@ describe("dispatchReplyFromConfig", () => {
       mode: "final",
     });
   });
+
+  it("does not inject orchestration planner context into normal ACP chat even when session is bound", async () => {
+    setNoAbort();
+    const runtime = createAcpRuntime([{ type: "done" }]);
+    acpMocks.readAcpSessionEntry.mockReturnValue({
+      sessionKey: "agent:codex-acp:session-1",
+      storeSessionKey: "agent:codex-acp:session-1",
+      cfg: {},
+      storePath: "/tmp/mock-sessions.json",
+      entry: {},
+      acp: {
+        backend: "acpx",
+        agent: "codex",
+        runtimeSessionName: "runtime:1",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: Date.now(),
+      },
+    });
+    acpMocks.requireAcpRuntimeBackend.mockReturnValue({
+      id: "acpx",
+      runtime,
+    });
+
+    const role = {
+      roleId: "planner",
+      title: "Planner",
+      preamble: "Break work into a precise implementation DAG.",
+    };
+    const target = {
+      targetId: "target-a",
+      agentId: "codex",
+      backendId: "codely-cli",
+      cwd: "/workspace/app",
+    };
+    const catalog = buildOrchestrationCatalog({
+      roles: [role],
+      targets: [target],
+    });
+    setOrchestrationCatalogProvider({
+      getCatalog: () => catalog,
+      getSessionBinding: (sessionKey) =>
+        sessionKey === "agent:codex-acp:session-1"
+          ? {
+              roleId: role.roleId,
+              plannerTargetId: target.targetId,
+              plannerMode: "plan-only",
+            }
+          : undefined,
+      getRole: (roleId) => (roleId === role.roleId ? role : undefined),
+      getTarget: (targetId) => (targetId === target.targetId ? target : undefined),
+    });
+
+    const cfg = {
+      acp: {
+        enabled: true,
+        dispatch: { enabled: true },
+      },
+      commands: {
+        text: false,
+      },
+    } as OpenClawConfig;
+    const dispatcher = createDispatcher();
+    const ctx = buildTestCtx({
+      Provider: "discord",
+      Surface: "discord",
+      SessionKey: "agent:codex-acp:session-1",
+      BodyForAgent: "Build a review workflow for the current branch",
+      BodyForCommands: "Build a review workflow for the current branch",
+      CommandBody: "Build a review workflow for the current branch",
+    });
+
+    await dispatchReplyFromConfig({
+      ctx,
+      cfg,
+      dispatcher,
+      replyResolver: vi.fn(async () => ({ text: "unused" }) as ReplyPayload),
+    });
+
+    // Planner injection is no longer part of normal ACP dispatch.
+    // Orchestration happens via explicit /orch plan|create|run commands.
+    expect(runtime.runTurn).toHaveBeenCalledTimes(1);
+    const runTurnCalls = runtime.runTurn.mock.calls as unknown as Array<[{ text?: string }]>;
+    const runTurnInput = runTurnCalls[0]?.[0];
+    expect(runTurnInput?.text).toBe("Build a review workflow for the current branch");
+    expect(runTurnInput?.text).not.toContain("You are OpenClaw's orchestration planner.");
+  });
+
+  it("does not inject orchestration planner context for bare session reset prompts", async () => {
+    setNoAbort();
+    const runtime = createAcpRuntime([{ type: "done" }]);
+    acpMocks.readAcpSessionEntry.mockReturnValue({
+      sessionKey: "agent:codex-acp:session-1",
+      storeSessionKey: "agent:codex-acp:session-1",
+      cfg: {},
+      storePath: "/tmp/mock-sessions.json",
+      entry: {},
+      acp: {
+        backend: "acpx",
+        agent: "codex",
+        runtimeSessionName: "runtime:1",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: Date.now(),
+      },
+    });
+    acpMocks.requireAcpRuntimeBackend.mockReturnValue({
+      id: "acpx",
+      runtime,
+    });
+
+    const role = {
+      roleId: "planner",
+      title: "Planner",
+      preamble: "Break work into a precise implementation DAG.",
+    };
+    const target = {
+      targetId: "target-a",
+      agentId: "codex",
+      backendId: "codely-cli",
+      cwd: "/workspace/app",
+    };
+    const catalog = buildOrchestrationCatalog({
+      roles: [role],
+      targets: [target],
+    });
+    setOrchestrationCatalogProvider({
+      getCatalog: () => catalog,
+      getSessionBinding: () => ({
+        roleId: role.roleId,
+        plannerTargetId: target.targetId,
+        plannerMode: "plan-only",
+      }),
+      getRole: (roleId) => (roleId === role.roleId ? role : undefined),
+      getTarget: (targetId) => (targetId === target.targetId ? target : undefined),
+    });
+
+    const cfg = {
+      acp: {
+        enabled: true,
+        dispatch: { enabled: true },
+      },
+      commands: {
+        text: false,
+      },
+    } as OpenClawConfig;
+    const dispatcher = createDispatcher();
+    const ctx = buildTestCtx({
+      Provider: "discord",
+      Surface: "discord",
+      SessionKey: "agent:codex-acp:session-1",
+      BodyForAgent: BARE_SESSION_RESET_PROMPT,
+      BodyForCommands: "/new",
+      CommandBody: "/new",
+    });
+
+    await dispatchReplyFromConfig({
+      ctx,
+      cfg,
+      dispatcher,
+      replyResolver: vi.fn(async () => ({ text: "unused" }) as ReplyPayload),
+    });
+
+    expect(runtime.runTurn).toHaveBeenCalledTimes(1);
+    const runTurnCalls = runtime.runTurn.mock.calls as unknown as Array<[{ text?: string }]>;
+    const runTurnInput = runTurnCalls[0]?.[0];
+    expect(runTurnInput?.text).toBe(BARE_SESSION_RESET_PROMPT);
+    expect(runTurnInput?.text).not.toContain("You are OpenClaw's orchestration planner.");
+    expect(runTurnInput?.text).not.toContain(role.preamble);
+  });
+
   it("does not route when Provider matches OriginatingChannel (even if Surface is missing)", async () => {
     setNoAbort();
     mocks.routeReply.mockClear();

@@ -1,6 +1,17 @@
 import { Type } from "@sinclair/typebox";
 import { NonEmptyString, SessionLabelString } from "./primitives.js";
 
+export const SessionOrchestrationBindingSchema = Type.Object(
+  {
+    roleId: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
+    plannerTargetId: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
+    plannerMode: Type.Optional(
+      Type.Union([Type.Literal("plan-only"), Type.Literal("plan-and-run"), Type.Null()]),
+    ),
+  },
+  { additionalProperties: false },
+);
+
 export const SessionsListParamsSchema = Type.Object(
   {
     limit: Type.Optional(Type.Integer({ minimum: 1 })),
@@ -70,6 +81,7 @@ export const SessionsPatchParamsSchema = Type.Object(
     execAsk: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     execNode: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     model: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
+    orchestration: Type.Optional(SessionOrchestrationBindingSchema),
     spawnedBy: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     spawnDepth: Type.Optional(Type.Union([Type.Integer({ minimum: 0 }), Type.Null()])),
     sendPolicy: Type.Optional(

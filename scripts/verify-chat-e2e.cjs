@@ -12,7 +12,7 @@
  *     (requires gateway.controlUi.dangerouslyDisableDeviceAuth=true)
  *
  * Usage:
- *   node scripts/verify-chat-e2e.js [options]
+ *   node scripts/verify-chat-e2e.cjs [options]
  *
  * Options (positional):
  *   $1  message       (default: "say hello in one word")
@@ -172,7 +172,7 @@ async function run() {
         console.error(`[verify] FAIL — connect rejected: ${msg}`);
         console.error("[verify] Hint: for auth=none, the script cannot create device identity.");
         console.error(
-          "[verify]       Use token mode: node scripts/verify-chat-e2e.js <msg> <url> <token>",
+          "[verify]       Use token mode: node scripts/verify-chat-e2e.cjs <msg> <url> <token>",
         );
         console.error("[verify]       Or restart gateway to clear rate limits.");
         clearTimeout(timer);
@@ -200,7 +200,7 @@ async function run() {
         console.error("[verify] Hint: restart the gateway to clear rate limits.");
       } else if (reasonStr.includes("device identity")) {
         console.error("[verify] Hint: use token auth mode for script verification.");
-        console.error("[verify]       node scripts/verify-chat-e2e.js <msg> <url> <token>");
+        console.error("[verify]       node scripts/verify-chat-e2e.cjs <msg> <url> <token>");
       }
       clearTimeout(timer);
       process.exit(1);

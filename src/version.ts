@@ -75,6 +75,27 @@ export type RuntimeVersionEnv = {
   [key: string]: string | undefined;
 };
 
+export function resolveVersion(params?: {
+  env?: RuntimeVersionEnv;
+  moduleUrl?: string;
+  embeddedVersion?: string;
+  bundledVersion?: string;
+  fallback?: string;
+}): string {
+  const env = params?.env ?? (process.env as RuntimeVersionEnv);
+  const moduleUrl = params?.moduleUrl ?? import.meta.url;
+  return (
+    firstNonEmpty(
+      env["OPENCLAW_VERSION"],
+      params?.embeddedVersion,
+      params?.bundledVersion ?? env["OPENCLAW_BUNDLED_VERSION"],
+      resolveVersionFromModuleUrl(moduleUrl) ?? undefined,
+    ) ??
+    params?.fallback ??
+    "0.0.0"
+  );
+}
+
 export function resolveRuntimeServiceVersion(
   env: RuntimeVersionEnv = process.env as RuntimeVersionEnv,
   fallback = "dev",
@@ -89,10 +110,10 @@ export function resolveRuntimeServiceVersion(
 }
 
 // Single source of truth for the current OpenClaw version.
+// Runtime OPENCLAW_VERSION is allowed to override the embedded/package version so
+// local wrappers can stamp branded build metadata without rewriting package.json.
 // - Embedded/bundled builds: injected define or env var.
 // - Dev/npm builds: package.json.
-export const VERSION =
-  (typeof __OPENCLAW_VERSION__ === "string" && __OPENCLAW_VERSION__) ||
-  process.env.OPENCLAW_BUNDLED_VERSION ||
-  resolveVersionFromModuleUrl(import.meta.url) ||
-  "0.0.0";
+export const VERSION = resolveVersion({
+  embeddedVersion: typeof __OPENCLAW_VERSION__ === "string" ? __OPENCLAW_VERSION__ : undefined,
+});

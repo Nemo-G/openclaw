@@ -296,6 +296,42 @@ const entries: SubCliEntry[] = [
       mod.registerCompletionCli(program);
     },
   },
+  {
+    name: "orchestration",
+    description: "Inspect orchestration catalog and manage planner bindings",
+    hasSubcommands: true,
+    register: async (program) => {
+      const mod = await import("../orchestration-cli.js");
+      mod.registerOrchestrationCli(program);
+    },
+  },
+  {
+    name: "targets",
+    description: "Manage task orchestration targets",
+    hasSubcommands: true,
+    register: async (program) => {
+      const mod = await import("../targets-cli.js");
+      mod.registerTargetsCli(program);
+    },
+  },
+  {
+    name: "roles",
+    description: "Manage task orchestration roles",
+    hasSubcommands: true,
+    register: async (program) => {
+      const mod = await import("../roles-cli.js");
+      mod.registerRolesCli(program);
+    },
+  },
+  {
+    name: "tasks",
+    description: "Manage task orchestration tasks",
+    hasSubcommands: true,
+    register: async (program) => {
+      const mod = await import("../tasks-cli.js");
+      mod.registerTasksCli(program);
+    },
+  },
 ];
 
 export function getSubCliEntries(): SubCliEntry[] {
