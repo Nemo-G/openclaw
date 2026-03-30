@@ -1,3 +1,5 @@
+import type { AcpSessionRuntimeOptions } from "../../config/sessions/types.js";
+
 export type AcpRuntimePromptMode = "prompt" | "steer";
 
 export type AcpRuntimeSessionMode = "persistent" | "oneshot";
@@ -24,6 +26,8 @@ export type AcpRuntimeEnsureInput = {
   mode: AcpRuntimeSessionMode;
   cwd?: string;
   env?: Record<string, string>;
+  /** Runtime options bag forwarded from session metadata (e.g. remoteEndpointId for codely-acp-ws). */
+  runtimeOptions?: AcpSessionRuntimeOptions;
 };
 
 export type AcpRuntimeTurnInput = {

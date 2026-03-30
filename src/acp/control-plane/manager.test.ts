@@ -170,6 +170,30 @@ describe("AcpSessionManager", () => {
     expect(resolved.error.message).toContain("ACP metadata is missing");
   });
 
+  it("returns none for non-ACP sessions when acp not enabled", () => {
+    hoisted.readAcpSessionEntryMock.mockReturnValue(null);
+    const manager = new AcpSessionManager();
+
+    const resolved = manager.resolveSession({
+      cfg: { acp: { enabled: false, backend: "codely-cli" } } as typeof baseCfg,
+      sessionKey: "agent:main:main",
+    });
+
+    expect(resolved.kind).toBe("none");
+  });
+
+  it("returns none for non-ACP sessions when no backend configured", () => {
+    hoisted.readAcpSessionEntryMock.mockReturnValue(null);
+    const manager = new AcpSessionManager();
+
+    const resolved = manager.resolveSession({
+      cfg: { acp: { enabled: true } } as typeof baseCfg,
+      sessionKey: "agent:main:main",
+    });
+
+    expect(resolved.kind).toBe("none");
+  });
+
   it("serializes concurrent turns for the same ACP session", async () => {
     const runtimeState = createRuntime();
     hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
@@ -418,6 +442,41 @@ describe("AcpSessionManager", () => {
       message: expect.stringContaining("max concurrent sessions"),
     });
     expect(runtimeState.ensureSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes env and runtime options through initializeSession", async () => {
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
+      id: "acpx",
+      runtime: runtimeState.runtime,
+    });
+    hoisted.upsertAcpSessionMetaMock.mockResolvedValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta(),
+    });
+
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      agent: "codex",
+      mode: "persistent",
+      cwd: "/tmp/task-workspace",
+      env: { OPENCLAW_TARGET: "codely" },
+      runtimeOptions: { remoteEndpointId: "endpoint-1" },
+    });
+
+    expect(runtimeState.ensureSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cwd: "/tmp/task-workspace",
+        env: { OPENCLAW_TARGET: "codely" },
+        runtimeOptions: {
+          cwd: "/tmp/task-workspace",
+          remoteEndpointId: "endpoint-1",
+        },
+      }),
+    );
   });
 
   it("drops cached runtime handles when close tolerates backend-unavailable errors", async () => {

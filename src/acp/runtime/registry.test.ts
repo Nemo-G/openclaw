@@ -84,11 +84,11 @@ describe("acp runtime registry", () => {
     expect(getAcpRuntimeBackend("acpx")).toBeNull();
   });
 
-  it("keeps backend state on a global registry for cross-loader access", () => {
+  it("keeps backend state on a process-level map for cross-chunk access", () => {
     const runtime = createRuntimeStub();
-    const sharedState = __testing.getAcpRuntimeRegistryGlobalStateForTests();
+    const map = __testing.getBackendsMapForTests();
 
-    sharedState.backendsById.set("acpx", {
+    map.set("acpx", {
       id: "acpx",
       runtime,
     });

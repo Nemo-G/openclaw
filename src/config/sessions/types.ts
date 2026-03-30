@@ -63,6 +63,8 @@ export type AcpSessionRuntimeOptions = {
   timeoutSeconds?: number;
   /** Backend-specific option bag mapped through session/set_config_option. */
   backendExtras?: Record<string, string>;
+  /** Remote ACP endpoint identifier for codely control-plane routing. */
+  remoteEndpointId?: string;
 };
 
 export type SessionEntry = {

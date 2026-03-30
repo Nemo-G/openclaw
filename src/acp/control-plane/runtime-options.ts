@@ -8,6 +8,7 @@ const MAX_PERMISSION_PROFILE_LENGTH = 80;
 const MAX_CWD_LENGTH = 4096;
 const MIN_TIMEOUT_SECONDS = 1;
 const MAX_TIMEOUT_SECONDS = 24 * 60 * 60;
+const MAX_REMOTE_ENDPOINT_ID_LENGTH = 200;
 const MAX_BACKEND_OPTION_KEY_LENGTH = 64;
 const MAX_BACKEND_OPTION_VALUE_LENGTH = 512;
 const MAX_BACKEND_EXTRAS = 32;
@@ -144,6 +145,7 @@ export function validateRuntimeOptionPatch(
     "cwd",
     "permissionProfile",
     "timeoutSeconds",
+    "remoteEndpointId",
     "backendExtras",
   ]);
   for (const key of Object.keys(rawPatch)) {
@@ -188,6 +190,17 @@ export function validateRuntimeOptionPatch(
       next.timeoutSeconds = validateRuntimeTimeoutSecondsInput(rawPatch.timeoutSeconds);
     }
   }
+  if (Object.hasOwn(rawPatch, "remoteEndpointId")) {
+    if (rawPatch.remoteEndpointId === undefined) {
+      next.remoteEndpointId = undefined;
+    } else {
+      next.remoteEndpointId = validateBoundedText({
+        value: rawPatch.remoteEndpointId,
+        field: "Remote endpoint id",
+        maxLength: MAX_REMOTE_ENDPOINT_ID_LENGTH,
+      });
+    }
+  }
   if (Object.hasOwn(rawPatch, "backendExtras")) {
     const rawExtras = rawPatch.backendExtras;
     if (rawExtras === undefined) {
@@ -226,6 +239,7 @@ export function normalizeRuntimeOptions(
   const model = normalizeText(options?.model);
   const cwd = normalizeText(options?.cwd);
   const permissionProfile = normalizeText(options?.permissionProfile);
+  const remoteEndpointId = normalizeText(options?.remoteEndpointId);
   let timeoutSeconds: number | undefined;
   if (typeof options?.timeoutSeconds === "number" && Number.isFinite(options.timeoutSeconds)) {
     const rounded = Math.round(options.timeoutSeconds);
@@ -244,6 +258,7 @@ export function normalizeRuntimeOptions(
     ...(cwd ? { cwd } : {}),
     ...(permissionProfile ? { permissionProfile } : {}),
     ...(typeof timeoutSeconds === "number" ? { timeoutSeconds } : {}),
+    ...(remoteEndpointId ? { remoteEndpointId } : {}),
     ...(backendExtras ? { backendExtras } : {}),
   };
 }
